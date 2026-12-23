@@ -1,0 +1,743 @@
+import React, { useMemo, useState } from 'react';
+import {
+    Appointment,
+    AutoScheduleParams,
+    AutoScheduleCandidate,
+    PersonalHolidays,
+    Language
+} from '../types';
+import { CONSTANTS } from '../constants';
+import { Logic } from '../utils/helpers';
+import {
+    X,
+    Wand2,
+    AlertTriangle,
+    CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
+    Calendar,
+    Clock,
+    Target,
+    Sparkles,
+    Palmtree,
+    ShieldCheck,
+    ExternalLink
+} from 'lucide-react';
+
+interface Props {
+    appointments: Appointment[];
+    personalHolidays: PersonalHolidays;
+    academicYearStart: number;
+    initialAppt?: Appointment | null;
+    onApply: (appt: Appointment, jumpToDate?: string) => void;
+    onClose: () => void;
+    lang: Language;
+}
+
+export const SchedulingWizardModal: React.FC<Props> = ({
+    appointments,
+    personalHolidays,
+    academicYearStart,
+    initialAppt,
+    onApply,
+    onClose,
+    lang
+}) => {
+    const t = CONSTANTS.TRANSLATIONS[lang];
+    const yearMin = `${academicYearStart}-04-01`;
+    const yearMax = `${academicYearStart + 1}-03-31`;
+
+    const buildParamsFromAppt = (source?: Appointment | null): AutoScheduleParams => ({
+        existingId: source?.id,
+        title: source?.title || '',
+        location: source?.location || '',
+        daysOfWeek: source?.daysOfWeek?.length ? [...source.daysOfWeek] : [1],
+        frequency: source?.frequency || 'Weekly',
+        ...(source?.dayFrequencies ? { dayFrequencies: { ...source.dayFrequencies } } : {}),
+        startHour: source?.startHour ?? 16,
+        startMinute: source?.startMinute ?? 0,
+        durationMinutes: source?.durationMinutes ?? 45,
+        targetLessons: source?.targetLessons ?? 35,
+        startDate: yearMin,
+        endDate: yearMax,
+        skipHolidays: true,
+        skipObon: true,
+        observeSummerVacation: source?.observeSummerVacation ?? false,
+        avoidConflicts: true,
+        allowExtraWeeks: true,
+        allowConflictFallback: true,
+        distribution: 'even'
+    });
+
+    const isInitialExisting = Boolean(
+        initialAppt && appointments.some(a => a.id === initialAppt.id)
+    );
+
+    const [step, setStep] = useState<1 | 2>(1);
+    const [mode, setMode] = useState<'new' | 'existing'>(isInitialExisting ? 'existing' : 'new');
+    const [selectedExistingId, setSelectedExistingId] = useState<string>(
+        isInitialExisting && initialAppt ? initialAppt.id : (appointments[0]?.id || '')
+    );
+    const [params, setParams] = useState<AutoScheduleParams>(() => buildParamsFromAppt(initialAppt));
+    const [selectedDates, setSelectedDates] = useState<Set<string>>(new Set());
+
+    const handleModeChange = (nextMode: 'new' | 'existing') => {
+        setMode(nextMode);
+        if (nextMode === 'existing') {
+            const target = appointments.find(a => a.id === selectedExistingId) || appointments[0];
+            if (target) {
+                setSelectedExistingId(target.id);
+                setParams(buildParamsFromAppt(target));
+            }
+        } else {
+            setParams(prev => ({
+                ...prev,
+                existingId: undefined,
+                title: '',
+                location: ''
+            }));
+        }
+    };
+
+    const handleExistingSelect = (id: string) => {
+        setSelectedExistingId(id);
+        const found = appointments.find(a => a.id === id);
+        if (found) {
+            setParams(buildParamsFromAppt(found));
+        }
+    };
+
+    const toggleDay = (dayIdx: number) => {
+        setParams(prev => {
+            const exists = prev.daysOfWeek.includes(dayIdx);
+            if (exists) {
+                if (prev.daysOfWeek.length <= 1) return prev;
+                return { ...prev, daysOfWeek: prev.daysOfWeek.filter(d => d !== dayIdx) };
+            }
+            return { ...prev, daysOfWeek: [...prev.daysOfWeek, dayIdx].sort() };
+        });
+    };
+
+    const result = useMemo(() => {
+        return Logic.autoScheduleLessons(params, appointments, personalHolidays, academicYearStart);
+    }, [params, appointments, personalHolidays, academicYearStart]);
+
+    const handleGoToPreview = () => {
+        setSelectedDates(new Set(result.defaultSelectedDates));
+        setStep(2);
+    };
+
+    const toggleCandidateDate = (dateStr: string) => {
+        setSelectedDates(prev => {
+            const next = new Set(prev);
+            if (next.has(dateStr)) next.delete(dateStr);
+            else next.add(dateStr);
+            return next;
+        });
+    };
+
+    const selectedConflicts = useMemo(() => {
+        return result.allCandidates
+            .filter(c => selectedDates.has(c.dateStr) && c.conflicts.length > 0)
+            .sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+    }, [result.allCandidates, selectedDates]);
+
+    const selectedExtraCount = useMemo(() => {
+        return result.allCandidates.filter(c => selectedDates.has(c.dateStr) && c.tier === 'extra').length;
+    }, [result.allCandidates, selectedDates]);
+
+    const candidatesByMonth = useMemo(() => {
+        const grouped: { monthKey: string; label: string; items: AutoScheduleCandidate[] }[] = [];
+        const map = new Map<string, AutoScheduleCandidate[]>();
+
+        result.allCandidates.forEach(c => {
+            const monthKey = c.dateStr.slice(0, 7);
+            const arr = map.get(monthKey) || [];
+            arr.push(c);
+            map.set(monthKey, arr);
+        });
+
+        const locale = lang === 'ja' ? 'ja-JP' : 'en-US';
+        Array.from(map.keys()).sort().forEach(monthKey => {
+            const [y, m] = monthKey.split('-').map(Number);
+            const label = new Date(y, m - 1, 1).toLocaleDateString(locale, { month: 'short', year: 'numeric' });
+            grouped.push({ monthKey, label, items: map.get(monthKey)! });
+        });
+
+        return grouped;
+    }, [result.allCandidates, lang]);
+
+    const handleApply = (jumpToFirstConflict: boolean = false) => {
+        const existingAppt = mode === 'existing'
+            ? appointments.find(a => a.id === params.existingId)
+            : undefined;
+
+        const baseAppt: Appointment = Logic.sanitizeAppointment({
+            ...(existingAppt || {}),
+            id: existingAppt?.id || initialAppt?.id || Math.random().toString(36).slice(2, 11),
+            title: params.title.trim() || (existingAppt?.title || 'New Class'),
+            location: params.location.trim(),
+            frequency: params.frequency,
+            ...(params.dayFrequencies ? { dayFrequencies: { ...params.dayFrequencies } } : { dayFrequencies: undefined }),
+            targetLessons: Math.max(0, params.targetLessons),
+            completedLessons: existingAppt?.completedLessons ?? 0,
+            daysOfWeek: [...params.daysOfWeek].sort(),
+            startHour: params.startHour,
+            startMinute: params.startMinute,
+            durationMinutes: Math.max(5, params.durationMinutes),
+            roster: existingAppt?.roster ? [...existingAppt.roster] : (initialAppt?.roster ? [...initialAppt.roster] : []),
+            textbooks: existingAppt?.textbooks ? [...existingAppt.textbooks] : (initialAppt?.textbooks ? [...initialAppt.textbooks] : []),
+            tags: existingAppt?.tags ? [...existingAppt.tags] : (initialAppt?.tags ? [...initialAppt.tags] : []),
+            observeSummerVacation: params.observeSummerVacation,
+            excludedDates: [],
+            additionalDates: [],
+            substituteDates: existingAppt?.substituteDates ? [...existingAppt.substituteDates] : []
+        });
+
+        const sortedSelected = Array.from(selectedDates).sort();
+        const { excludedDates, additionalDates } = Logic.buildAppointmentOverrides(
+            baseAppt,
+            sortedSelected,
+            personalHolidays,
+            academicYearStart
+        );
+
+        const finalAppt: Appointment = {
+            ...baseAppt,
+            excludedDates,
+            additionalDates
+        };
+
+        const jumpDate = jumpToFirstConflict && selectedConflicts.length > 0
+            ? selectedConflicts[0].dateStr
+            : undefined;
+
+        onApply(finalAppt, jumpDate);
+    };
+
+    const endTotalMin = params.startHour * 60 + params.startMinute + params.durationMinutes;
+    const endTimeStr = Logic.formatTime(Math.floor(endTotalMin / 60), endTotalMin % 60);
+    const timeRangeLabel = `${Logic.formatTime(params.startHour, params.startMinute)} – ${endTimeStr}`;
+    const currentShortfall = Math.max(0, params.targetLessons - selectedDates.size);
+    const currentOver = Math.max(0, selectedDates.size - params.targetLessons);
+
+    const formatChipDate = (dateStr: string) => {
+        const d = Logic.parseLocalDate(dateStr);
+        const dayLabel = (lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS)[d.getDay()];
+        return `${d.getMonth() + 1}/${d.getDate()} (${dayLabel})`;
+    };
+
+    const canPreview = params.daysOfWeek.length > 0 && params.startDate <= params.endDate && params.durationMinutes >= 5;
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 modal-enter">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden border border-[#ADB9C9]">
+                {/* Header */}
+                <div className="px-6 py-4 bg-gradient-to-r from-[#0081D5] to-[#0369b0] text-white flex items-center justify-between flex-shrink-0">
+                    <div className="flex items-center gap-3">
+                        <div className="p-2 bg-white/15 rounded-xl">
+                            <Wand2 size={22} />
+                        </div>
+                        <div>
+                            <h2 className="text-lg font-bold leading-tight">{t.wizard_title}</h2>
+                            <p className="text-xs text-white/80">{t.wizard_subtitle}</p>
+                        </div>
+                    </div>
+                    <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15 transition-colors">
+                        <X size={20} />
+                    </button>
+                </div>
+
+                {/* Step indicator */}
+                <div className="px-6 py-2.5 bg-[#EBEFF3] border-b border-[#ADB9C9] flex items-center gap-3 text-xs font-bold flex-shrink-0">
+                    <button
+                        onClick={() => setStep(1)}
+                        className={`flex items-center gap-1.5 px-3 py-1 rounded-full transition-colors ${step === 1 ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-white/60'}`}
+                    >
+                        <span>{t.wizard_step_params}</span>
+                    </button>
+                    <ChevronRight size={14} className="text-[#8393A7]" />
+                    <button
+                        onClick={() => { if (canPreview) handleGoToPreview(); }}
+                        disabled={!canPreview}
+                        className={`flex items-center gap-1.5 px-3 py-1 rounded-full transition-colors ${step === 2 ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-white/60 disabled:opacity-40'}`}
+                    >
+                        <span>{t.wizard_step_review}</span>
+                    </button>
+                    <span className="ml-auto text-[11px] font-medium text-[#53657D]">
+                        {Logic.formatAcademicYearHeader(academicYearStart, lang)}
+                    </span>
+                </div>
+
+                {/* Body */}
+                <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                    {step === 1 && (
+                        <>
+                            {/* New vs Existing toggle */}
+                            {appointments.length > 0 && (
+                                <div className="grid grid-cols-2 gap-2 bg-[#EBEFF3] p-1 rounded-xl">
+                                    <button
+                                        onClick={() => handleModeChange('new')}
+                                        className={`py-2 px-3 rounded-lg text-sm font-bold transition-all ${mode === 'new' ? 'bg-white text-[#0081D5] shadow-sm' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                    >
+                                        {t.wizard_mode_new}
+                                    </button>
+                                    <button
+                                        onClick={() => handleModeChange('existing')}
+                                        className={`py-2 px-3 rounded-lg text-sm font-bold transition-all ${mode === 'existing' ? 'bg-white text-[#0081D5] shadow-sm' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                    >
+                                        {t.wizard_mode_existing}
+                                    </button>
+                                </div>
+                            )}
+
+                            {mode === 'existing' && appointments.length > 0 && (
+                                <div>
+                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.wizard_select_class}</label>
+                                    <select
+                                        value={selectedExistingId}
+                                        onChange={e => handleExistingSelect(e.target.value)}
+                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm font-medium text-[#374355] bg-white focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    >
+                                        {[...appointments].sort((a, b) => a.title.localeCompare(b.title)).map(a => (
+                                            <option key={a.id} value={a.id}>
+                                                {a.title || t.new_lesson} ({Logic.formatTime(a.startHour, a.startMinute)} · {a.targetLessons} {t.lessons.toLowerCase()})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+
+                            {/* Title, Location & Target Count (highlighted) */}
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div>
+                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.class_title}</label>
+                                    <input
+                                        type="text"
+                                        value={params.title}
+                                        onChange={e => setParams(prev => ({ ...prev, title: e.target.value }))}
+                                        placeholder="e.g. Grade 2 Tue"
+                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.loc_placeholder}</label>
+                                    <input
+                                        type="text"
+                                        value={params.location}
+                                        onChange={e => setParams(prev => ({ ...prev, location: e.target.value }))}
+                                        placeholder="e.g. Sakura Elem."
+                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    />
+                                </div>
+                                <div className="bg-[#0081D5]/5 border border-[#0081D5]/30 rounded-lg px-3 py-2">
+                                    <label className="text-xs font-bold text-[#0081D5] flex items-center gap-1 mb-0.5">
+                                        <Target size={13} /> {t.wizard_target_count}
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={200}
+                                        value={params.targetLessons}
+                                        onChange={e => setParams(prev => ({ ...prev, targetLessons: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
+                                        className="w-full border border-[#0081D5]/40 bg-white rounded px-2.5 py-1 text-base font-bold text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Days of Week */}
+                            <div>
+                                <label className="text-xs font-bold text-[#53657D] block mb-1.5">{t.days_week}</label>
+                                <div className="flex gap-1.5">
+                                    {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map((dayName, idx) => {
+                                        const isSelected = params.daysOfWeek.includes(idx);
+                                        return (
+                                            <button
+                                                key={idx}
+                                                type="button"
+                                                onClick={() => toggleDay(idx)}
+                                                className={`flex-1 py-2 text-xs font-bold rounded-lg border transition-all ${isSelected ? 'bg-[#0081D5] text-white border-[#0081D5] shadow-sm' : 'bg-white text-[#53657D] border-[#ADB9C9] hover:bg-[#EBEFF3]'}`}
+                                            >
+                                                {dayName}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Time, Duration, Frequency */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <div>
+                                    <label className="text-xs font-bold text-[#53657D] flex items-center gap-1 mb-1">
+                                        <Clock size={12} /> {t.start_time}
+                                    </label>
+                                    <input
+                                        type="time"
+                                        value={`${String(params.startHour).padStart(2, '0')}:${String(params.startMinute).padStart(2, '0')}`}
+                                        onChange={e => {
+                                            const [h, m] = e.target.value.split(':').map(Number);
+                                            if (!isNaN(h) && !isNaN(m)) setParams(prev => ({ ...prev, startHour: h, startMinute: m }));
+                                        }}
+                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.duration}</label>
+                                    <input
+                                        type="number"
+                                        step={5}
+                                        min={5}
+                                        value={params.durationMinutes}
+                                        onChange={e => setParams(prev => ({ ...prev, durationMinutes: Math.max(5, parseInt(e.target.value, 10) || 45) }))}
+                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.global_freq}</label>
+                                    <select
+                                        value={params.frequency}
+                                        onChange={e => setParams(prev => ({
+                                            ...prev,
+                                            frequency: e.target.value as AutoScheduleParams['frequency'],
+                                            dayFrequencies: undefined
+                                        }))}
+                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    >
+                                        <option value="Weekly">{t.freq_weekly}</option>
+                                        <option value="1st_3rd">{t.freq_1_3}</option>
+                                        <option value="2nd_4th">{t.freq_2_4}</option>
+                                        <option value="Monthly">{t.freq_monthly}</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            {/* Date Window & Distribution */}
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div>
+                                    <label className="text-xs font-bold text-[#53657D] flex items-center gap-1 mb-1">
+                                        <Calendar size={12} /> {t.start_date}
+                                    </label>
+                                    <input
+                                        type="date"
+                                        min={yearMin}
+                                        max={yearMax}
+                                        value={params.startDate}
+                                        onChange={e => setParams(prev => ({ ...prev, startDate: e.target.value }))}
+                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs font-bold text-[#53657D] flex items-center gap-1 mb-1">
+                                        <Calendar size={12} /> {t.end_date}
+                                    </label>
+                                    <input
+                                        type="date"
+                                        min={params.startDate || yearMin}
+                                        max={yearMax}
+                                        value={params.endDate}
+                                        onChange={e => setParams(prev => ({ ...prev, endDate: e.target.value }))}
+                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.wizard_distribution}</label>
+                                    <select
+                                        value={params.distribution}
+                                        onChange={e => setParams(prev => ({ ...prev, distribution: e.target.value as 'even' | 'earliest' }))}
+                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    >
+                                        <option value="even">{t.wizard_dist_even}</option>
+                                        <option value="earliest">{t.wizard_dist_earliest}</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            {/* Exclusion & Conflict Handling Options */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="bg-[#EBEFF3]/60 border border-[#ADB9C9] rounded-xl p-4 space-y-2.5">
+                                    <div className="text-xs font-bold text-[#374355] uppercase tracking-wide flex items-center gap-1.5">
+                                        <Palmtree size={14} className="text-[#FF9947]" /> Holidays & Breaks
+                                    </div>
+                                    <label className="flex items-center gap-2.5 text-sm text-[#374355] cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={params.skipHolidays}
+                                            onChange={e => setParams(prev => ({ ...prev, skipHolidays: e.target.checked }))}
+                                            className="rounded accent-[#0081D5]"
+                                        />
+                                        <span>{t.wizard_skip_holidays}</span>
+                                    </label>
+                                    <label className="flex items-center gap-2.5 text-sm text-[#374355] cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={params.skipObon}
+                                            onChange={e => setParams(prev => ({ ...prev, skipObon: e.target.checked }))}
+                                            className="rounded accent-[#0081D5]"
+                                        />
+                                        <span>{t.wizard_skip_obon}</span>
+                                    </label>
+                                    <label className="flex items-center gap-2.5 text-sm text-[#374355] cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={params.observeSummerVacation}
+                                            onChange={e => setParams(prev => ({ ...prev, observeSummerVacation: e.target.checked }))}
+                                            className="rounded accent-[#0081D5]"
+                                        />
+                                        <span>{t.skip_summer}</span>
+                                    </label>
+                                </div>
+
+                                <div className="bg-[#EBEFF3]/60 border border-[#ADB9C9] rounded-xl p-4 space-y-2.5">
+                                    <div className="text-xs font-bold text-[#374355] uppercase tracking-wide flex items-center gap-1.5">
+                                        <ShieldCheck size={14} className="text-[#0081D5]" /> Conflict Rules
+                                    </div>
+                                    <label className="flex items-center gap-2.5 text-sm text-[#374355] cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={params.avoidConflicts}
+                                            onChange={e => setParams(prev => ({ ...prev, avoidConflicts: e.target.checked }))}
+                                            className="rounded accent-[#0081D5]"
+                                        />
+                                        <span>{t.wizard_avoid_conflicts}</span>
+                                    </label>
+                                    <label className="flex items-center gap-2.5 text-sm text-[#374355] cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={params.allowExtraWeeks}
+                                            onChange={e => setParams(prev => ({ ...prev, allowExtraWeeks: e.target.checked }))}
+                                            className="rounded accent-[#0081D5]"
+                                        />
+                                        <span>{t.wizard_allow_extra_weeks}</span>
+                                    </label>
+                                    <label className="flex items-center gap-2.5 text-sm text-[#374355] cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={params.allowConflictFallback}
+                                            onChange={e => setParams(prev => ({ ...prev, allowConflictFallback: e.target.checked }))}
+                                            className="rounded accent-[#D1335B]"
+                                        />
+                                        <span>{t.wizard_allow_fallback}</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            {/* Live mini estimate banner */}
+                            <div className="bg-white border border-[#ADB9C9] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                                <div className="flex flex-wrap items-center gap-3 text-[#53657D]">
+                                    <span>
+                                        <strong className="text-[#0081D5]">{result.stats.availablePreferredFree}</strong> {t.wizard_preferred_free}
+                                    </span>
+                                    {params.frequency !== 'Weekly' && (
+                                        <span>
+                                            <strong className="text-[#03BD5B]">{result.stats.availableExtraFree}</strong> {t.wizard_extra_free}
+                                        </span>
+                                    )}
+                                    {result.stats.blockedByConflict > 0 && (
+                                        <span className="text-[#D1335B] font-bold flex items-center gap-1">
+                                            <AlertTriangle size={13} />
+                                            {result.stats.blockedByConflict} {t.wizard_blocked_conflict.toLowerCase()}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className={`font-bold px-2.5 py-1 rounded-full ${result.shortfall === 0 ? 'bg-[#03BD5B]/15 text-[#03BD5B]' : 'bg-[#D1335B]/15 text-[#D1335B]'}`}>
+                                    {result.defaultSelectedDates.length} / {params.targetLessons} {t.lessons}
+                                </div>
+                            </div>
+                        </>
+                    )}
+
+                    {step === 2 && (
+                        <>
+                            {/* Summary KPI Strip */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div className={`p-3 rounded-xl border ${currentShortfall === 0 && currentOver === 0 ? 'bg-[#03BD5B]/10 border-[#03BD5B]/30' : 'bg-[#FF9947]/10 border-[#FF9947]/30'}`}>
+                                    <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.sched} / {t.target}</div>
+                                    <div className="text-xl font-bold text-[#374355] mt-0.5">
+                                        {selectedDates.size} <span className="text-sm font-normal text-[#8393A7]">/ {params.targetLessons}</span>
+                                    </div>
+                                </div>
+                                <div className={`p-3 rounded-xl border ${selectedConflicts.length === 0 ? 'bg-[#03BD5B]/10 border-[#03BD5B]/30' : 'bg-[#D1335B]/10 border-[#D1335B]/40'}`}>
+                                    <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.double_booked}</div>
+                                    <div className={`text-xl font-bold mt-0.5 flex items-center gap-1.5 ${selectedConflicts.length === 0 ? 'text-[#03BD5B]' : 'text-[#D1335B]'}`}>
+                                        {selectedConflicts.length === 0 ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+                                        {selectedConflicts.length}
+                                    </div>
+                                </div>
+                                <div className="p-3 rounded-xl border bg-[#EBEFF3]/60 border-[#ADB9C9]">
+                                    <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.extra_badge}</div>
+                                    <div className="text-xl font-bold text-[#374355] mt-0.5">{selectedExtraCount}</div>
+                                </div>
+                                <div className="p-3 rounded-xl border bg-[#EBEFF3]/60 border-[#ADB9C9]">
+                                    <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.time}</div>
+                                    <div className="text-sm font-bold text-[#374355] mt-1 leading-tight">{timeRangeLabel}</div>
+                                </div>
+                            </div>
+
+                            {/* Shortfall Alert */}
+                            {currentShortfall > 0 && (
+                                <div className="bg-[#FF9947]/15 border border-[#FF9947]/50 rounded-xl p-4 flex items-start gap-3">
+                                    <AlertTriangle size={18} className="text-[#d97526] flex-shrink-0 mt-0.5" />
+                                    <div className="text-sm text-[#374355]">
+                                        <div className="font-bold">
+                                            {t.wizard_shortfall_warning}: {currentShortfall} {t.wizard_shortfall_unit}
+                                        </div>
+                                        <div className="text-xs text-[#53657D] mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                                            <span>{t.wizard_blocked_hol}: <strong>{result.stats.blockedByHoliday}</strong></span>
+                                            <span>{t.wizard_blocked_obon}: <strong>{result.stats.blockedByObon}</strong></span>
+                                            <span>{t.wizard_blocked_summer}: <strong>{result.stats.blockedBySummer}</strong></span>
+                                            <span>{t.wizard_blocked_conflict}: <strong>{result.stats.blockedByConflict}</strong></span>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Prominent Double Bookings Report */}
+                            {selectedConflicts.length > 0 ? (
+                                <div className="bg-[#D1335B]/5 border-2 border-[#D1335B]/40 rounded-xl p-4">
+                                    <div className="flex items-center justify-between mb-3">
+                                        <div className="flex items-center gap-2 text-[#D1335B] font-bold text-sm">
+                                            <AlertTriangle size={17} />
+                                            {t.wizard_conflicts_heading} ({selectedConflicts.length})
+                                        </div>
+                                    </div>
+                                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                                        {selectedConflicts.map(c => (
+                                            <div key={c.dateStr} className="bg-white border border-[#D1335B]/30 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                                    <span className="font-bold text-[#D1335B] whitespace-nowrap">{formatChipDate(c.dateStr)}</span>
+                                                    <span className="text-[#53657D] truncate">
+                                                        {t.overlaps_with}{' '}
+                                                        <strong className="text-[#374355]">
+                                                            {c.conflicts.map(o => `${o.title || t.new_lesson} (${Logic.formatTime(o.startHour, o.startMinute)})`).join(', ')}
+                                                        </strong>
+                                                    </span>
+                                                </div>
+                                                <button
+                                                    onClick={() => toggleCandidateDate(c.dateStr)}
+                                                    className="text-[11px] font-bold text-[#D1335B] hover:bg-[#D1335B]/10 px-2 py-0.5 rounded whitespace-nowrap"
+                                                >
+                                                    {t.cancel_act}
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="bg-[#03BD5B]/10 border border-[#03BD5B]/30 rounded-xl px-4 py-3 flex items-center gap-2 text-sm font-bold text-[#03BD5B]">
+                                    <CheckCircle2 size={17} /> {t.wizard_no_conflicts}
+                                </div>
+                            )}
+
+                            {/* Interactive Monthly Date Picker Grid */}
+                            <div className="space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="text-xs text-[#53657D]">{t.wizard_click_toggle}</p>
+                                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-[#53657D]">
+                                        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#0081D5]" /> {t.wizard_legend_preferred}</span>
+                                        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#03BD5B]" /> {t.wizard_legend_extra}</span>
+                                        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#D1335B]" /> {t.wizard_legend_conflict}</span>
+                                        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#EBEFF3] border border-[#ADB9C9]" /> {t.wizard_legend_unselected}</span>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                    {candidatesByMonth.map(group => (
+                                        <div key={group.monthKey} className="bg-white border border-[#ADB9C9] rounded-xl p-3">
+                                            <div className="text-xs font-bold text-[#53657D] mb-2 border-b border-[#EBEFF3] pb-1">
+                                                {group.label}
+                                            </div>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {group.items.map(c => {
+                                                    const isSelected = selectedDates.has(c.dateStr);
+                                                    const hasConflict = c.conflicts.length > 0;
+
+                                                    let chipClass = 'bg-[#EBEFF3]/60 text-[#8393A7] border-[#ADB9C9]/60 hover:bg-[#EBEFF3]';
+                                                    if (isSelected) {
+                                                        if (hasConflict) {
+                                                            chipClass = 'bg-[#D1335B] text-white border-[#D1335B] shadow-sm';
+                                                        } else if (c.tier === 'extra') {
+                                                            chipClass = 'bg-[#03BD5B] text-white border-[#03BD5B] shadow-sm';
+                                                        } else {
+                                                            chipClass = 'bg-[#0081D5] text-white border-[#0081D5] shadow-sm';
+                                                        }
+                                                    } else if (hasConflict) {
+                                                        chipClass = 'bg-[#D1335B]/5 text-[#D1335B] border-[#D1335B]/30 hover:bg-[#D1335B]/15';
+                                                    }
+
+                                                    const tooltip = hasConflict
+                                                        ? `${c.dateStr} — ${t.overlaps_with} ${c.conflicts.map(o => o.title || t.new_lesson).join(', ')}`
+                                                        : c.tier === 'extra'
+                                                            ? `${c.dateStr} (${t.extra_badge})`
+                                                            : c.dateStr;
+
+                                                    return (
+                                                        <button
+                                                            key={c.dateStr}
+                                                            type="button"
+                                                            onClick={() => toggleCandidateDate(c.dateStr)}
+                                                            title={tooltip}
+                                                            className={`px-2 py-1 rounded text-[11px] font-bold border transition-all flex items-center gap-1 ${chipClass}`}
+                                                        >
+                                                            {hasConflict && <AlertTriangle size={10} />}
+                                                            <span>{formatChipDate(c.dateStr)}</span>
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </>
+                    )}
+                </div>
+
+                {/* Footer */}
+                <div className="px-6 py-4 bg-gray-50 border-t border-[#ADB9C9] flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
+                    {step === 1 ? (
+                        <>
+                            <button
+                                onClick={onClose}
+                                className="px-4 py-2 text-sm font-bold text-[#53657D] hover:bg-[#EBEFF3] rounded-lg"
+                            >
+                                {t.cancel_btn}
+                            </button>
+                            <button
+                                onClick={handleGoToPreview}
+                                disabled={!canPreview}
+                                className="px-5 py-2 bg-[#0081D5] text-white rounded-lg text-sm font-bold hover:bg-[#0081D5]/90 flex items-center gap-2 shadow-sm disabled:opacity-50"
+                            >
+                                <Sparkles size={16} /> {t.wizard_preview_btn}
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <button
+                                onClick={() => setStep(1)}
+                                className="px-4 py-2 text-sm font-bold text-[#53657D] hover:bg-[#EBEFF3] rounded-lg flex items-center gap-1"
+                            >
+                                <ChevronLeft size={16} /> {t.wizard_back_btn}
+                            </button>
+                            <div className="flex flex-wrap gap-2">
+                                {selectedConflicts.length > 0 && (
+                                    <button
+                                        onClick={() => handleApply(true)}
+                                        className="px-4 py-2 bg-[#D1335B] text-white rounded-lg text-sm font-bold hover:bg-[#D1335B]/90 flex items-center gap-1.5 shadow-sm"
+                                    >
+                                        <ExternalLink size={15} /> {t.wizard_apply_view_conflicts}
+                                    </button>
+                                )}
+                                <button
+                                    onClick={() => handleApply(false)}
+                                    className="px-5 py-2 bg-[#0081D5] text-white rounded-lg text-sm font-bold hover:bg-[#0081D5]/90 flex items-center gap-1.5 shadow-sm"
+                                >
+                                    <CheckCircle2 size={16} /> {t.wizard_apply_btn} ({selectedDates.size})
+                                </button>
+                            </div>
+                        </>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};

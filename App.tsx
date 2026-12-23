@@ -1,0 +1,1193 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+    Appointment,
+    PersonalHolidays,
+    DayLayoutMap,
+    Language,
+    SchedulerStore,
+    AcademicYearData
+} from './types';
+import { CONSTANTS } from './constants';
+import { Logic } from './utils/helpers';
+import { DayColumn } from './components/DayColumn';
+import { AppointmentModal } from './components/AppointmentModal';
+import { YearlyView } from './components/YearlyView';
+import { ReportsView } from './components/ReportsView';
+import { AppointmentPrintView } from './components/AppointmentPrintView';
+import { RolloverModal } from './components/RolloverModal';
+import { WeekByWeekView } from './components/WeekByWeekView';
+import { SchedulingWizardModal } from './components/SchedulingWizardModal';
+import { User } from 'firebase/auth';
+import { GoogleSheetsModal, LinkedSheetInfo, SyncStatus } from './components/GoogleSheetsModal';
+import { initGoogleAuth, clearAccessToken } from './utils/googleAuth';
+import {
+    computeSyncFingerprint,
+    fetchSpreadsheetMetadata,
+    pullYearsFromSheet,
+    pushStoreToSheet,
+    SheetsApiError
+} from './utils/googleSheets';
+import {
+    Calendar,
+    LayoutGrid,
+    AlertTriangle,
+    FileSpreadsheet,
+    Save,
+    Upload,
+    Trash2,
+    Check,
+    Globe,
+    CalendarPlus,
+    Wand2,
+    CalendarRange
+} from 'lucide-react';
+import { initialData } from './data';
+
+const STORAGE_KEY_V4 = 'efl_scheduler_years_v4';
+const TEMPLATE_KEY = 'efl_msg_template';
+const SHEET_LINK_KEY = 'efl_gsheet_link_v1';
+
+type ViewState = 'Planner' | 'Calendar' | 'Reports';
+
+const loadInitialStore = (): SchedulerStore => {
+    try {
+        const savedV4 = localStorage.getItem(STORAGE_KEY_V4);
+        if (savedV4) {
+            const parsed = JSON.parse(savedV4) as SchedulerStore;
+            if (parsed && parsed.years && typeof parsed.years === 'object') {
+                const cleanedYears: Record<string, AcademicYearData> = {};
+                Object.entries(parsed.years).forEach(([yearKey, yearData]) => {
+                    cleanedYears[yearKey] = {
+                        appointments: Array.isArray(yearData.appointments)
+                            ? yearData.appointments.map(Logic.sanitizeAppointment)
+                            : [],
+                        personalHolidays: yearData.personalHolidays || {}
+                    };
+                });
+                // Always keep 2027-2028 accessible in the selector
+                if (!cleanedYears['2027']) {
+                    cleanedYears['2027'] = {
+                        appointments: [],
+                        personalHolidays: Logic.getDefaultPersonalHolidays(2027, { includeObon: true, includeWinter: true })
+                    };
+                }
+                const activeYear = typeof parsed.activeYear === 'number' && cleanedYears[String(parsed.activeYear)]
+                    ? parsed.activeYear
+                    : CONSTANTS.DEFAULT_ACADEMIC_YEAR;
+                return { version: 'v4', activeYear, years: cleanedYears };
+            }
+        }
+    } catch {
+        // Fallback to migration / defaults
+    }
+
+    // Migrate from legacy v3 storage if available
+    let appts2026: Appointment[] = [];
+    let holidays2026: PersonalHolidays = {};
+    try {
+        const savedAppts = localStorage.getItem('efl_appts_v3');
+        const savedHols = localStorage.getItem('efl_holidays_v3');
+        const rawAppts = savedAppts ? JSON.parse(savedAppts) : initialData.appointments;
+        appts2026 = Array.isArray(rawAppts) ? rawAppts.map(Logic.sanitizeAppointment) : [];
+        holidays2026 = savedHols ? JSON.parse(savedHols) : { ...initialData.personalHolidays };
+    } catch {
+        appts2026 = initialData.appointments.map(Logic.sanitizeAppointment);
+        holidays2026 = { ...initialData.personalHolidays };
+    }
+
+    return {
+        version: 'v4',
+        activeYear: CONSTANTS.DEFAULT_ACADEMIC_YEAR,
+        years: {
+            '2026': {
+                appointments: appts2026,
+                personalHolidays: holidays2026
+            },
+            '2027': {
+                appointments: [],
+                personalHolidays: Logic.getDefaultPersonalHolidays(2027, { includeObon: true, includeWinter: true })
+            }
+        }
+    };
+};
+
+const Header = ({
+    hasConflict,
+    currentView,
+    setCurrentView,
+    activeYear,
+    availableYears,
+    onSelectYear,
+    onOpenRollover,
+    onBackup,
+    onRestore,
+    onClear,
+    onOpenSheets,
+    isSheetLinked,
+    syncStatus,
+    lang,
+    setLang
+}: {
+    hasConflict: boolean;
+    currentView: ViewState;
+    setCurrentView: (v: ViewState) => void;
+    activeYear: number;
+    availableYears: number[];
+    onSelectYear: (y: number) => void;
+    onOpenRollover: () => void;
+    onBackup: () => void;
+    onRestore: (e: React.ChangeEvent<HTMLInputElement>) => void;
+    onClear: () => void;
+    onOpenSheets: () => void;
+    isSheetLinked: boolean;
+    syncStatus: SyncStatus;
+    lang: Language;
+    setLang: (l: Language) => void;
+}) => {
+    const t = CONSTANTS.TRANSLATIONS[lang];
+    return (
+        <header className="bg-white border-b border-[#ADB9C9] px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm z-30 relative no-print">
+            <div className="flex items-center gap-3">
+                <div className="bg-[#0081D5] p-2 rounded-lg text-white"><Calendar size={22} /></div>
+                <div>
+                    <h1 className="text-lg lg:text-xl font-brand font-medium text-[#0081D5] leading-tight">Yearly Scheduler for Tutors</h1>
+                    <p className="text-xs text-[#53657D]">{Logic.formatAcademicYearHeader(activeYear, lang)}</p>
+                </div>
+
+                {/* Academic Year Switcher */}
+                <div className="flex items-center gap-1.5 ml-2 pl-3 border-l border-[#ADB9C9]">
+                    <select
+                        value={activeYear}
+                        onChange={(e) => onSelectYear(Number(e.target.value))}
+                        aria-label={t.acad_year}
+                        className="bg-[#EBEFF3] border border-[#ADB9C9] rounded-lg px-2.5 py-1.5 text-sm font-bold text-[#374355] hover:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5] outline-none cursor-pointer"
+                    >
+                        {availableYears.map(y => (
+                            <option key={y} value={y}>
+                                {Logic.formatAcademicYear(y)}
+                            </option>
+                        ))}
+                    </select>
+                    <button
+                        onClick={onOpenRollover}
+                        title={t.prepare_next_year}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 transition-colors whitespace-nowrap"
+                    >
+                        <CalendarPlus size={15} />
+                        <span className="hidden xl:inline">{t.prepare_next_year}</span>
+                    </button>
+                </div>
+            </div>
+
+            <div className="flex items-center gap-2 lg:gap-3 flex-wrap">
+                {hasConflict && (
+                    <div className="flex items-center gap-1.5 bg-[#D1335B]/10 text-[#D1335B] border border-[#D1335B]/20 px-3 py-1.5 rounded-lg text-xs font-bold animate-pulse">
+                        <AlertTriangle size={15} /> {t.conflicts}
+                    </div>
+                )}
+
+                <div className="bg-[#EBEFF3] p-1 rounded-lg flex">
+                    <button onClick={() => setCurrentView('Planner')} className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md ${currentView === 'Planner' ? 'bg-white shadow text-[#0081D5]' : 'text-[#8393A7] hover:text-[#374355]'}`}>
+                        <LayoutGrid size={15} /> {t.weekly}
+                    </button>
+                    <button onClick={() => setCurrentView('Calendar')} className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md ${currentView === 'Calendar' ? 'bg-white shadow text-[#0081D5]' : 'text-[#8393A7] hover:text-[#374355]'}`}>
+                        <Calendar size={15} /> {t.yearly}
+                    </button>
+                </div>
+
+                <div className="h-6 w-px bg-[#ADB9C9] mx-0.5 hidden sm:block"></div>
+
+                <div className="flex gap-1">
+                    <button onClick={onBackup} title={t.backup_data} className="p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg">
+                        <Save size={17} />
+                    </button>
+                    <label title={t.restore_data} className="p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg cursor-pointer">
+                        <Upload size={17} />
+                        <input type="file" accept=".json" onChange={onRestore} className="hidden" />
+                    </label>
+                    <button onClick={onClear} title={t.clear_data} className="p-2 text-[#D1335B] hover:bg-[#D1335B]/10 rounded-lg">
+                        <Trash2 size={17} />
+                    </button>
+                </div>
+
+                <button
+                    onClick={onOpenSheets}
+                    title={t.sheets_title}
+                    className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap ${syncStatus === 'conflict' || syncStatus === 'error' ? 'border-[#D1335B]/50 text-[#D1335B] bg-[#D1335B]/10 hover:bg-[#D1335B]/20' : 'border-[#0F9D58]/40 text-[#0F9D58] bg-[#0F9D58]/10 hover:bg-[#0F9D58]/20'}`}
+                >
+                    <FileSpreadsheet size={15} />
+                    <span className="hidden xl:inline">{t.sheets_btn}</span>
+                    {isSheetLinked && (
+                        <span
+                            className={`w-2 h-2 rounded-full ring-2 ring-white ${
+                                syncStatus === 'syncing'
+                                    ? 'bg-[#0081D5] animate-pulse'
+                                    : syncStatus === 'conflict' || syncStatus === 'error'
+                                        ? 'bg-[#D1335B]'
+                                        : syncStatus === 'needs_auth'
+                                            ? 'bg-[#FF9947]'
+                                            : 'bg-[#0F9D58]'
+                            }`}
+                        />
+                    )}
+                </button>
+
+                <button onClick={() => setLang(lang === 'en' ? 'ja' : 'en')} className="p-2 text-[#0081D5] hover:bg-[#0081D5]/10 rounded-lg flex items-center gap-1 font-bold text-sm">
+                    <Globe size={17} /> {lang === 'en' ? 'EN' : 'JP'}
+                </button>
+
+                <button onClick={() => setCurrentView('Reports')} className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm shadow-sm hover:bg-gray-50 ${currentView === 'Reports' ? 'bg-[#374355] text-white hover:bg-[#3D4D65]' : 'bg-white text-[#374355] border border-[#ADB9C9]'}`}>
+                    <FileSpreadsheet size={14} /> {t.reports}
+                </button>
+            </div>
+        </header>
+    );
+};
+
+export default function App() {
+    const [currentView, setCurrentView] = useState<ViewState>('Planner');
+    const [printingAppts, setPrintingAppts] = useState<Appointment[] | null>(null);
+    const [isClearModalOpen, setIsClearModalOpen] = useState(false);
+    const [isRolloverModalOpen, setIsRolloverModalOpen] = useState(false);
+    const [isWizardOpen, setIsWizardOpen] = useState(false);
+    const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
+    const [linkedSheet, setLinkedSheet] = useState<LinkedSheetInfo | null>(() => {
+        try {
+            const raw = localStorage.getItem(SHEET_LINK_KEY);
+            return raw ? (JSON.parse(raw) as LinkedSheetInfo) : null;
+        } catch {
+            return null;
+        }
+    });
+    const [wizardTargetAppt, setWizardTargetAppt] = useState<Appointment | null>(null);
+    const [plannerMode, setPlannerMode] = useState<'template' | 'weekByWeek'>('template');
+    const [selectedWeekIndex, setSelectedWeekIndex] = useState(0);
+    const [clearHolidays, setClearHolidays] = useState(false);
+    const [lang, setLang] = useState<Language>('en');
+    const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+    const [store, setStore] = useState<SchedulerStore>(loadInitialStore);
+    const [messageTemplate, setMessageTemplate] = useState<string>(() =>
+        Logic.migrateTemplate(localStorage.getItem(TEMPLATE_KEY))
+    );
+
+    // Google Auth & Two-Way Sync state (token lives strictly in memory)
+    const [googleUser, setGoogleUser] = useState<User | null>(null);
+    const [googleToken, setGoogleToken] = useState<string | null>(null);
+    const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+    const [needsAuth, setNeedsAuth] = useState(true);
+    const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+    const [syncError, setSyncError] = useState<string | null>(null);
+
+    const syncInFlightRef = useRef(false);
+    const skipNextAutoPushRef = useRef(false);
+    const storeRef = useRef(store);
+    const templateRef = useRef(messageTemplate);
+    const linkedSheetRef = useRef(linkedSheet);
+    const tokenRef = useRef(googleToken);
+    const syncStatusRef = useRef(syncStatus);
+    const langRef = useRef(lang);
+
+    useEffect(() => { storeRef.current = store; }, [store]);
+    useEffect(() => { templateRef.current = messageTemplate; }, [messageTemplate]);
+    useEffect(() => { linkedSheetRef.current = linkedSheet; }, [linkedSheet]);
+    useEffect(() => { tokenRef.current = googleToken; }, [googleToken]);
+    useEffect(() => { syncStatusRef.current = syncStatus; }, [syncStatus]);
+    useEffect(() => { langRef.current = lang; }, [lang]);
+
+    useEffect(() => {
+        localStorage.setItem(STORAGE_KEY_V4, JSON.stringify(store));
+    }, [store]);
+
+    useEffect(() => {
+        if (linkedSheet) {
+            localStorage.setItem(SHEET_LINK_KEY, JSON.stringify(linkedSheet));
+        } else {
+            localStorage.removeItem(SHEET_LINK_KEY);
+        }
+    }, [linkedSheet]);
+
+    useEffect(() => {
+        const unsubscribe = initGoogleAuth(
+            (signedInUser, accessToken) => {
+                setGoogleUser(signedInUser);
+                setGoogleToken(accessToken);
+                setNeedsAuth(false);
+                setIsCheckingAuth(false);
+            },
+            () => {
+                setGoogleUser(null);
+                setGoogleToken(null);
+                setNeedsAuth(true);
+                setIsCheckingAuth(false);
+                if (linkedSheetRef.current?.autoSync) {
+                    setSyncStatus('needs_auth');
+                }
+            }
+        );
+        return unsubscribe;
+    }, []);
+
+    const handleGoogleAuthChange = (u: User | null, tok: string | null) => {
+        setGoogleUser(u);
+        setGoogleToken(tok);
+        setNeedsAuth(!tok);
+        if (!tok) {
+            setSyncStatus(linkedSheetRef.current?.autoSync ? 'needs_auth' : 'idle');
+        } else {
+            setSyncError(null);
+            if (syncStatus === 'needs_auth') setSyncStatus('idle');
+        }
+    };
+
+    const handleApplyPulledData = (
+        years: Record<string, AcademicYearData>,
+        scope: 'all' | 'active',
+        opts?: { messageTemplate?: string; activeYear?: number; hash?: string }
+    ) => {
+        skipNextAutoPushRef.current = true;
+        setStore(prev => {
+            if (scope === 'active') {
+                const key = String(prev.activeYear);
+                const pulledActive = years[key] || { appointments: [], personalHolidays: {} };
+                return {
+                    ...prev,
+                    years: {
+                        ...prev.years,
+                        [key]: {
+                            appointments: pulledActive.appointments.map(Logic.sanitizeAppointment),
+                            personalHolidays: { ...pulledActive.personalHolidays }
+                        }
+                    }
+                };
+            }
+
+            const cleanedYears: Record<string, AcademicYearData> = {};
+            Object.entries(years).forEach(([yearKey, yearData]) => {
+                cleanedYears[yearKey] = {
+                    appointments: (yearData.appointments || []).map(Logic.sanitizeAppointment),
+                    personalHolidays: { ...(yearData.personalHolidays || {}) }
+                };
+            });
+
+            if (Object.keys(cleanedYears).length === 0) return prev;
+            const preferredYear = opts?.activeYear && cleanedYears[String(opts.activeYear)]
+                ? opts.activeYear
+                : prev.activeYear;
+            const nextActiveYear = cleanedYears[String(preferredYear)]
+                ? preferredYear
+                : Number(Object.keys(cleanedYears).sort()[0]) || prev.activeYear;
+
+            return {
+                version: 'v4',
+                activeYear: nextActiveYear,
+                years: cleanedYears
+            };
+        });
+
+        if (scope === 'all' && opts?.messageTemplate !== undefined) {
+            setMessageTemplate(Logic.migrateTemplate(opts.messageTemplate));
+        }
+
+        setSyncStatus('synced');
+        setSyncError(null);
+    };
+
+    const runTwoWaySync = async () => {
+        const currentToken = tokenRef.current;
+        const currentLink = linkedSheetRef.current;
+        if (!currentToken || !currentLink?.spreadsheetId) return;
+        if (syncInFlightRef.current) return;
+
+        syncInFlightRef.current = true;
+        setSyncStatus('syncing');
+        setSyncError(null);
+
+        const tNow = CONSTANTS.TRANSLATIONS[langRef.current];
+        try {
+            const meta = await fetchSpreadsheetMetadata(currentLink.spreadsheetId, currentToken);
+            const pulled = await pullYearsFromSheet(meta, currentToken);
+            const currentStore = storeRef.current;
+            const currentTemplate = templateRef.current;
+
+            const localHash = computeSyncFingerprint(currentStore.years, currentTemplate);
+            const remoteHash = pulled.fingerprint;
+            const baseHash = currentLink.lastSyncedHash;
+            const remoteHasData = pulled.classCount > 0 || pulled.personalHolidayCount > 0 || pulled.messageTemplate !== undefined;
+
+            const markDone = (hash: string) => {
+                const nowIso = new Date().toLocaleString(langRef.current === 'ja' ? 'ja-JP' : 'en-US');
+                setLinkedSheet(prev => prev ? {
+                    ...prev,
+                    title: meta.title,
+                    spreadsheetUrl: meta.spreadsheetUrl,
+                    lastSynced: nowIso,
+                    lastSyncedHash: hash
+                } : prev);
+                setSyncStatus('synced');
+            };
+
+            // Already in exact sync
+            if (localHash === remoteHash) {
+                markDone(remoteHash);
+                return;
+            }
+
+            // First sync with this sheet (no prior baseline hash)
+            if (!baseHash) {
+                if (!remoteHasData) {
+                    const pushed = await pushStoreToSheet(meta, currentStore, 'all', currentToken, currentTemplate);
+                    markDone(pushed.fingerprint);
+                } else {
+                    setSyncStatus('conflict');
+                    setToast({ message: tNow.sheets_auto_conflict_toast, type: 'error' });
+                    setTimeout(() => setToast(null), 4000);
+                }
+                return;
+            }
+
+            const localChanged = localHash !== baseHash;
+            const remoteChanged = remoteHash !== baseHash;
+
+            if (localChanged && !remoteChanged) {
+                // Only app changed -> safe automatic backup push
+                const pushed = await pushStoreToSheet(meta, currentStore, 'all', currentToken, currentTemplate);
+                markDone(pushed.fingerprint);
+            } else if (!localChanged && remoteChanged) {
+                // Only Google Sheet changed -> safe automatic pull into app
+                handleApplyPulledData(pulled.years, 'all', {
+                    messageTemplate: pulled.messageTemplate,
+                    activeYear: pulled.activeYear,
+                    hash: remoteHash
+                });
+                markDone(remoteHash);
+                setToast({ message: tNow.sheets_auto_pulled_toast, type: 'success' });
+                setTimeout(() => setToast(null), 3500);
+            } else if (localChanged && remoteChanged) {
+                // Both sides changed -> pause safely and let user pick
+                setSyncStatus('conflict');
+                setToast({ message: tNow.sheets_auto_conflict_toast, type: 'error' });
+                setTimeout(() => setToast(null), 4500);
+            } else {
+                setSyncStatus('synced');
+            }
+        } catch (err) {
+            if (err instanceof SheetsApiError && err.status === 401) {
+                clearAccessToken();
+                setGoogleToken(null);
+                setNeedsAuth(true);
+                setSyncStatus('needs_auth');
+                setSyncError(tNow.sheets_reauth_notice);
+            } else {
+                setSyncStatus('error');
+                setSyncError(err instanceof Error ? err.message : 'Sync failed.');
+            }
+        } finally {
+            syncInFlightRef.current = false;
+        }
+    };
+
+    // Debounced auto-push whenever local data changes while Two-Way Auto-Sync is ON
+    useEffect(() => {
+        if (!linkedSheet?.autoSync || !googleToken) return;
+        if (skipNextAutoPushRef.current) {
+            skipNextAutoPushRef.current = false;
+            return;
+        }
+        if (syncStatusRef.current === 'conflict') return;
+
+        const timer = setTimeout(() => {
+            if (linkedSheetRef.current?.autoSync && tokenRef.current && syncStatusRef.current !== 'conflict') {
+                runTwoWaySync();
+            }
+        }, 2500);
+
+        return () => clearTimeout(timer);
+    }, [store, messageTemplate, linkedSheet?.autoSync, googleToken]);
+
+    // Check Google Sheet for external edits on tab focus & every 60s when Auto-Sync is ON
+    useEffect(() => {
+        if (!linkedSheet?.autoSync || !googleToken) return;
+
+        const handleFocus = () => {
+            if (document.visibilityState === 'visible' && syncStatusRef.current !== 'conflict') {
+                runTwoWaySync();
+            }
+        };
+
+        window.addEventListener('focus', handleFocus);
+        document.addEventListener('visibilitychange', handleFocus);
+        const intervalId = window.setInterval(() => {
+            if (document.visibilityState === 'visible' && syncStatusRef.current !== 'conflict') {
+                runTwoWaySync();
+            }
+        }, 60000);
+
+        return () => {
+            window.removeEventListener('focus', handleFocus);
+            document.removeEventListener('visibilitychange', handleFocus);
+            window.clearInterval(intervalId);
+        };
+    }, [linkedSheet?.autoSync, linkedSheet?.spreadsheetId, googleToken]);
+
+    useEffect(() => {
+        localStorage.setItem(TEMPLATE_KEY, messageTemplate);
+    }, [messageTemplate]);
+
+    const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+        setToast({ message, type });
+        setTimeout(() => setToast(null), 3000);
+    };
+
+    const activeYear = store.activeYear;
+    const activeYearData: AcademicYearData = store.years[String(activeYear)] || {
+        appointments: [],
+        personalHolidays: {}
+    };
+    const appointments = activeYearData.appointments;
+    const personalHolidays = activeYearData.personalHolidays;
+
+    useEffect(() => {
+        const weeks = Logic.getAcademicYearWeeks(activeYear);
+        const todayStr = Logic.formatDateStr(new Date());
+        const yearMin = `${activeYear}-04-01`;
+        const yearMax = `${activeYear + 1}-03-31`;
+        if (todayStr >= yearMin && todayStr <= yearMax) {
+            setSelectedWeekIndex(Logic.getWeekIndexForDate(todayStr, weeks));
+        } else {
+            setSelectedWeekIndex(0);
+        }
+    }, [activeYear]);
+
+    const openWizard = (appt?: Appointment | null) => {
+        setWizardTargetAppt(appt || null);
+        setIsWizardOpen(true);
+    };
+
+    const handleWizardApply = (appt: Appointment, jumpToDate?: string) => {
+        const cleanAppt = Logic.sanitizeAppointment(appt);
+        updateActiveYearData(prev => {
+            const exists = prev.appointments.some(a => a.id === cleanAppt.id);
+            return {
+                ...prev,
+                appointments: exists
+                    ? prev.appointments.map(a => a.id === cleanAppt.id ? cleanAppt : a)
+                    : [...prev.appointments, cleanAppt]
+            };
+        });
+        setIsWizardOpen(false);
+        setWizardTargetAppt(null);
+
+        const count = Logic.getAnnualLessonDates(cleanAppt, personalHolidays, activeYear).length;
+        showToast(`${CONSTANTS.TRANSLATIONS[lang].wizard_applied_toast} ${cleanAppt.title} (${count}/${cleanAppt.targetLessons})`);
+
+        if (jumpToDate) {
+            const weeks = Logic.getAcademicYearWeeks(activeYear);
+            setSelectedWeekIndex(Logic.getWeekIndexForDate(jumpToDate, weeks));
+            setPlannerMode('weekByWeek');
+            setCurrentView('Planner');
+        }
+    };
+
+    const availableYears = useMemo(() => {
+        return Object.keys(store.years)
+            .map(Number)
+            .filter(y => !isNaN(y))
+            .sort((a, b) => a - b);
+    }, [store.years]);
+
+    const updateActiveYearData = (updater: (prev: AcademicYearData) => AcademicYearData) => {
+        setStore(prev => {
+            const key = String(prev.activeYear);
+            const current: AcademicYearData = prev.years[key] || { appointments: [], personalHolidays: {} };
+            return {
+                ...prev,
+                years: {
+                    ...prev.years,
+                    [key]: updater(current)
+                }
+            };
+        });
+    };
+
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [editingAppt, setEditingAppt] = useState<Appointment | null>(null);
+    const calendarRef = useRef<HTMLDivElement>(null);
+
+    const appointmentStats = useMemo(() => {
+        const stats: Record<string, any[]> = {};
+        appointments.forEach(a => {
+            stats[a.id] = Logic.getAnnualLessonDates(a, personalHolidays, activeYear);
+        });
+        return stats;
+    }, [appointments, personalHolidays, activeYear]);
+
+    const allTags = useMemo(() => {
+        const set = new Set<string>();
+        appointments.forEach(a => {
+            (a.tags || []).forEach(tag => {
+                const clean = tag.trim();
+                if (clean) set.add(clean);
+            });
+        });
+        return Array.from(set).sort((a, b) => a.localeCompare(b));
+    }, [appointments]);
+
+    const handleSave = (appt: Appointment) => {
+        const cleanAppt = Logic.sanitizeAppointment(appt);
+        updateActiveYearData(prev => {
+            const exists = prev.appointments.some(a => a.id === cleanAppt.id);
+            return {
+                ...prev,
+                appointments: exists
+                    ? prev.appointments.map(a => a.id === cleanAppt.id ? cleanAppt : a)
+                    : [...prev.appointments, cleanAppt]
+            };
+        });
+        setIsModalOpen(false);
+    };
+
+    const handleDelete = (id: string) => {
+        updateActiveYearData(prev => ({
+            ...prev,
+            appointments: prev.appointments.filter(a => a.id !== id)
+        }));
+        setIsModalOpen(false);
+    };
+
+    const handleBulkDelete = (ids: string[]) => {
+        const idSet = new Set(ids);
+        updateActiveYearData(prev => ({
+            ...prev,
+            appointments: prev.appointments.filter(a => !idSet.has(a.id))
+        }));
+        showToast(`${ids.length} ${CONSTANTS.TRANSLATIONS[lang].classes_deleted_toast}`, 'success');
+    };
+
+    const handleDuplicate = (appt: Appointment) => {
+        const copy: Appointment = Logic.sanitizeAppointment({
+            ...appt,
+            id: Math.random().toString(36).slice(2, 11),
+            title: appt.title ? `${appt.title} (Copy)` : ''
+        });
+        updateActiveYearData(prev => ({
+            ...prev,
+            appointments: [...prev.appointments, copy]
+        }));
+        showToast(CONSTANTS.TRANSLATIONS[lang].class_duplicated_toast, 'success');
+    };
+
+    const handleUpsertHolidays = (entries: Record<string, string>) => {
+        const count = Object.keys(entries).length;
+        if (count === 0) return;
+        updateActiveYearData(prev => ({
+            ...prev,
+            personalHolidays: { ...prev.personalHolidays, ...entries }
+        }));
+        showToast(`${count} ${CONSTANTS.TRANSLATIONS[lang].days_added_toast}`, 'success');
+    };
+
+    const handleEditHoliday = (oldDate: string, newDate: string, label: string) => {
+        updateActiveYearData(prev => {
+            const next = { ...prev.personalHolidays };
+            if (oldDate !== newDate) {
+                delete next[oldDate];
+            }
+            next[newDate] = label;
+            return { ...prev, personalHolidays: next };
+        });
+        showToast(CONSTANTS.TRANSLATIONS[lang].holiday_updated_toast, 'success');
+    };
+
+    const handleDeleteHolidays = (dates: string[]) => {
+        if (dates.length === 0) return;
+        updateActiveYearData(prev => {
+            const next = { ...prev.personalHolidays };
+            dates.forEach(d => delete next[d]);
+            return { ...prev, personalHolidays: next };
+        });
+        showToast(`${dates.length} ${CONSTANTS.TRANSLATIONS[lang].holiday_deleted_toast}`, 'success');
+    };
+
+    const handleSlotClick = (dayIndex: number, hour: number, minute: number) => {
+        const newAppt: Appointment = {
+            id: Math.random().toString(36).slice(2, 11),
+            title: '', location: '', frequency: 'Weekly', targetLessons: 35,
+            completedLessons: 0,
+            daysOfWeek: [dayIndex],
+            startHour: hour, startMinute: minute,
+            durationMinutes: 45, roster: [], textbooks: [], observeSummerVacation: false,
+            excludedDates: [], additionalDates: [], substituteDates: []
+        };
+        setEditingAppt(newAppt);
+        setIsModalOpen(true);
+    };
+
+    const handleToggleHoliday = (dateStr: string) => {
+        updateActiveYearData(prev => {
+            const next = { ...prev.personalHolidays };
+            if (next[dateStr]) {
+                delete next[dateStr];
+            } else {
+                next[dateStr] = "Personal Holiday";
+            }
+            return { ...prev, personalHolidays: next };
+        });
+    };
+
+    const handleDragDrop = (e: React.DragEvent, targetDayIndex: number) => {
+        e.preventDefault();
+        const id = e.dataTransfer.getData("text/plain");
+        if (!id) return;
+
+        // onDrop is attached directly to the grid container in DayColumn, so no header offset needed
+        const rect = e.currentTarget.getBoundingClientRect();
+        const offsetY = e.clientY - rect.top;
+        if (offsetY < 0) return;
+
+        const totalMinutes = Math.floor((offsetY / CONSTANTS.PIXELS_PER_HOUR) * 60);
+        const snappedMinutes = Math.round(totalMinutes / CONSTANTS.SNAP_MINUTES) * CONSTANTS.SNAP_MINUTES;
+        const startHour = CONSTANTS.START_HOUR + Math.floor(snappedMinutes / 60);
+        const startMinute = snappedMinutes % 60;
+
+        if (startHour >= CONSTANTS.END_HOUR) return;
+
+        updateActiveYearData(prev => ({
+            ...prev,
+            appointments: prev.appointments.map(appt => {
+                if (appt.id !== id) return appt;
+                const newDays = appt.daysOfWeek.length === 1 ? [targetDayIndex] : [...appt.daysOfWeek];
+                return {
+                    ...appt,
+                    startHour,
+                    startMinute,
+                    daysOfWeek: newDays
+                };
+            })
+        }));
+    };
+
+    const handleRolloverConfirm = (config: {
+        sourceYear: number;
+        targetYear: number;
+        selectedIds: string[];
+        keepRosters: boolean;
+        keepTextbooks: boolean;
+        includeObon: boolean;
+        includeWinter: boolean;
+        copyFixedHolidays: boolean;
+        replaceExisting: boolean;
+    }) => {
+        setStore(prev => {
+            const sourceData = prev.years[String(config.sourceYear)] || { appointments: [], personalHolidays: {} };
+            const existingTarget = prev.years[String(config.targetYear)] || { appointments: [], personalHolidays: {} };
+
+            const selectedSet = new Set(config.selectedIds);
+            const rolledAppointments = sourceData.appointments
+                .filter(a => selectedSet.has(a.id))
+                .map(a => Logic.rolloverAppointment(a, {
+                    keepRosters: config.keepRosters,
+                    keepTextbooks: config.keepTextbooks
+                }));
+
+            const generatedHolidays = Logic.getDefaultPersonalHolidays(config.targetYear, {
+                includeObon: config.includeObon,
+                includeWinter: config.includeWinter,
+                sourceHolidays: sourceData.personalHolidays,
+                copyFixedDates: config.copyFixedHolidays
+            });
+
+            const nextAppointments = config.replaceExisting
+                ? rolledAppointments
+                : [...existingTarget.appointments, ...rolledAppointments];
+
+            const nextHolidays = config.replaceExisting
+                ? generatedHolidays
+                : { ...generatedHolidays, ...existingTarget.personalHolidays };
+
+            return {
+                ...prev,
+                activeYear: config.targetYear,
+                years: {
+                    ...prev.years,
+                    [String(config.targetYear)]: {
+                        appointments: nextAppointments,
+                        personalHolidays: nextHolidays
+                    }
+                }
+            };
+        });
+
+        setIsRolloverModalOpen(false);
+        showToast(
+            `${Logic.formatAcademicYear(config.targetYear)} ready (${config.selectedIds.length} ${CONSTANTS.TRANSLATIONS[lang].classes_count.toLowerCase()})`,
+            'success'
+        );
+    };
+
+    const dayLayouts = useMemo(() => {
+        const layouts: DayLayoutMap[] = Array(7).fill(null).map(() => new Map());
+        CONSTANTS.DAYS.forEach((_, dayIndex) => {
+            const dayAppts = appointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex));
+            layouts[dayIndex] = Logic.calculateLayout(dayAppts);
+        });
+        return layouts;
+    }, [appointments]);
+
+    const hasConflict = useMemo(() => {
+        return dayLayouts.some(layout => {
+            return Array.from(layout.entries()).some(([id, val]) => {
+                if (val.total <= 1) return false;
+                const appt = appointments.find(a => a.id === id);
+                return Boolean(appt && !appt.isSubstitute);
+            });
+        });
+    }, [dayLayouts, appointments]);
+
+    const handleBackup = () => {
+        const data = {
+            version: 'v4',
+            activeYear: store.activeYear,
+            years: store.years,
+            messageTemplate,
+            date: new Date().toISOString()
+        };
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `yearly_scheduler_backup_${Logic.formatDateStr(new Date())}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast(CONSTANTS.TRANSLATIONS[lang].all_years_backed_up, 'success');
+    };
+
+    const handleRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            try {
+                const data = JSON.parse(event.target?.result as string);
+
+                // Multi-year v4 backup
+                if (data.years && typeof data.years === 'object') {
+                    const nextYears: Record<string, AcademicYearData> = {};
+                    Object.entries(data.years).forEach(([yearKey, yearVal]: [string, any]) => {
+                        nextYears[yearKey] = {
+                            appointments: Array.isArray(yearVal?.appointments)
+                                ? yearVal.appointments.map(Logic.sanitizeAppointment)
+                                : [],
+                            personalHolidays: yearVal?.personalHolidays || {}
+                        };
+                    });
+                    const nextActiveYear = typeof data.activeYear === 'number' && nextYears[String(data.activeYear)]
+                        ? data.activeYear
+                        : Number(Object.keys(nextYears).sort()[0]) || CONSTANTS.DEFAULT_ACADEMIC_YEAR;
+
+                    setStore({
+                        version: 'v4',
+                        activeYear: nextActiveYear,
+                        years: nextYears
+                    });
+                    if (typeof data.messageTemplate === 'string') {
+                        setMessageTemplate(Logic.migrateTemplate(data.messageTemplate));
+                    }
+                    showToast(CONSTANTS.TRANSLATIONS[lang].restore_success, 'success');
+                    return;
+                }
+
+                // Legacy single-year v3 backup -> import into active year
+                if (Array.isArray(data.appointments)) {
+                    updateActiveYearData(prev => ({
+                        appointments: data.appointments.map(Logic.sanitizeAppointment),
+                        personalHolidays: data.personalHolidays || prev.personalHolidays
+                    }));
+                    showToast(CONSTANTS.TRANSLATIONS[lang].restore_success, 'success');
+                    return;
+                }
+
+                showToast(CONSTANTS.TRANSLATIONS[lang].restore_error, 'error');
+            } catch {
+                showToast(CONSTANTS.TRANSLATIONS[lang].restore_error, 'error');
+            }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+    };
+
+    const handleClearData = () => {
+        updateActiveYearData(prev => ({
+            appointments: [],
+            personalHolidays: clearHolidays ? {} : prev.personalHolidays
+        }));
+        setIsClearModalOpen(false);
+    };
+
+    if (printingAppts) {
+        return (
+            <AppointmentPrintView
+                appts={printingAppts}
+                allAppointments={appointments}
+                personalHolidays={personalHolidays}
+                academicYearStart={activeYear}
+                onBack={() => setPrintingAppts(null)}
+                lang={lang}
+            />
+        );
+    }
+
+    const t = CONSTANTS.TRANSLATIONS[lang];
+    const previousYear = availableYears.filter(y => y < activeYear).slice(-1)[0] ?? activeYear - 1;
+
+    return (
+        <div className="flex flex-col h-screen overflow-hidden">
+            <Header
+                hasConflict={hasConflict}
+                currentView={currentView}
+                setCurrentView={setCurrentView}
+                activeYear={activeYear}
+                availableYears={availableYears}
+                onSelectYear={(y) => setStore(prev => ({ ...prev, activeYear: y }))}
+                onOpenRollover={() => setIsRolloverModalOpen(true)}
+                onBackup={handleBackup}
+                onRestore={handleRestore}
+                onClear={() => setIsClearModalOpen(true)}
+                onOpenSheets={() => setIsSheetsModalOpen(true)}
+                isSheetLinked={Boolean(linkedSheet)}
+                syncStatus={syncStatus}
+                lang={lang}
+                setLang={setLang}
+            />
+
+            {toast && (
+                <div className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg shadow-lg text-sm font-bold flex items-center gap-2 no-print ${toast.type === 'error' ? 'bg-[#D1335B] text-white' : 'bg-[#374355] text-white'}`}>
+                    {toast.type === 'success' ? <Check size={16} className="text-[#03BD5B]" /> : <AlertTriangle size={16} />}
+                    <span>{toast.message}</span>
+                </div>
+            )}
+
+            {currentView === 'Planner' && (
+                <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                    {/* Planner Mode Toolbar */}
+                    <div className="bg-white border-b border-[#ADB9C9] px-4 py-2 flex flex-wrap items-center justify-between gap-2 flex-shrink-0 no-print">
+                        <div className="flex items-center bg-[#EBEFF3] p-0.5 rounded-lg border border-[#ADB9C9]/60">
+                            <button
+                                onClick={() => setPlannerMode('template')}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${plannerMode === 'template' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                            >
+                                <LayoutGrid size={14} /> {t.template_view}
+                            </button>
+                            <button
+                                onClick={() => setPlannerMode('weekByWeek')}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${plannerMode === 'weekByWeek' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                            >
+                                <CalendarRange size={14} /> {t.week_by_week}
+                            </button>
+                        </div>
+
+                        <button
+                            onClick={() => openWizard(null)}
+                            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#0081D5] text-white hover:bg-[#0081D5]/90 shadow-sm transition-colors"
+                        >
+                            <Wand2 size={14} /> {t.scheduling_wizard}
+                        </button>
+                    </div>
+
+                    {plannerMode === 'template' ? (
+                        <div className="flex-1 overflow-y-auto relative" ref={calendarRef}>
+                            {appointments.length === 0 && (
+                                <div className="mx-4 mt-4 mb-1 bg-white border border-[#ADB9C9] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
+                                    <div>
+                                        <div className="font-bold text-[#374355] text-sm">
+                                            {t.empty_year_title} {Logic.formatAcademicYear(activeYear)}
+                                        </div>
+                                        <p className="text-xs text-[#8393A7] mt-0.5">{t.empty_year_desc}</p>
+                                    </div>
+                                    <button
+                                        onClick={() => setIsRolloverModalOpen(true)}
+                                        className="px-4 py-2 bg-[#0081D5] text-white rounded-lg text-xs font-bold hover:bg-[#0081D5]/90 flex items-center gap-1.5 whitespace-nowrap shadow-sm"
+                                    >
+                                        <CalendarPlus size={15} />
+                                        {store.years[String(previousYear)]?.appointments.length
+                                            ? `${t.copy_from_prev} ${Logic.formatAcademicYear(previousYear)}`
+                                            : t.prepare_next_year}
+                                    </button>
+                                </div>
+                            )}
+
+                            <div className="flex min-w-[1000px] pb-20">
+                                <div className="w-16 flex-shrink-0 bg-white border-r border-[#ADB9C9] sticky left-0 z-20">
+                                    <div className="h-10 border-b border-[#ADB9C9] bg-[#EBEFF3] sticky top-0 z-30 box-border"></div>
+                                    {Array.from({ length: CONSTANTS.END_HOUR - CONSTANTS.START_HOUR }).map((_, i) => (
+                                        <div
+                                            key={i}
+                                            className="border-t border-[#EBEFF3] text-xs text-[#8393A7] text-right pr-2 relative box-border first:border-t-0"
+                                            style={{ height: CONSTANTS.PIXELS_PER_HOUR }}
+                                        >
+                                            <span className={`absolute right-2 ${i === 0 ? 'top-0.5' : 'top-0 transform -translate-y-1/2'}`}>
+                                                {Logic.formatTime(CONSTANTS.START_HOUR + i, 0)}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {CONSTANTS.DAYS.map((day, dayIndex) => (
+                                    <DayColumn
+                                        key={day}
+                                        day={lang === 'ja' ? CONSTANTS.DAYS_JP[dayIndex] : day}
+                                        dayIndex={dayIndex}
+                                        appointments={appointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex))}
+                                        dayLayout={dayLayouts[dayIndex]}
+                                        onDragDrop={handleDragDrop}
+                                        onSlotClick={handleSlotClick}
+                                        onEditAppt={(appt) => { setEditingAppt(appt); setIsModalOpen(true); }}
+                                        appointmentStats={appointmentStats}
+                                        lang={lang}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    ) : (
+                        <WeekByWeekView
+                            appointments={appointments}
+                            personalHolidays={personalHolidays}
+                            academicYearStart={activeYear}
+                            weekIndex={selectedWeekIndex}
+                            onWeekIndexChange={setSelectedWeekIndex}
+                            onSlotClick={handleSlotClick}
+                            onEditAppt={(appt) => { setEditingAppt(appt); setIsModalOpen(true); }}
+                            onUpdateAppt={handleSave}
+                            onShowToast={(msg) => showToast(msg, 'success')}
+                            lang={lang}
+                        />
+                    )}
+                </div>
+            )}
+
+            {currentView === 'Calendar' && (
+                <YearlyView
+                    personalHolidays={personalHolidays}
+                    onToggleHoliday={handleToggleHoliday}
+                    appointments={appointments}
+                    onUpdateAppt={handleSave}
+                    academicYearStart={activeYear}
+                    onOpenRollover={() => setIsRolloverModalOpen(true)}
+                    lang={lang}
+                />
+            )}
+
+            {currentView === 'Reports' && (
+                <ReportsView
+                    appointments={appointments}
+                    personalHolidays={personalHolidays}
+                    academicYearStart={activeYear}
+                    messageTemplate={messageTemplate}
+                    onAddClass={() => handleSlotClick(1, 10, 0)}
+                    onEditClass={(appt) => { setEditingAppt(appt); setIsModalOpen(true); }}
+                    onDuplicateClass={handleDuplicate}
+                    onDelete={handleDelete}
+                    onBulkDelete={handleBulkDelete}
+                    onUpsertHolidays={handleUpsertHolidays}
+                    onEditHoliday={handleEditHoliday}
+                    onDeleteHolidays={handleDeleteHolidays}
+                    onPrintGroup={(appts) => setPrintingAppts(appts)}
+                    onOpenWizard={() => openWizard(null)}
+                    lang={lang}
+                />
+            )}
+
+            {isModalOpen && editingAppt && (
+                <AppointmentModal
+                    appt={editingAppt}
+                    onSave={handleSave}
+                    onClose={() => setIsModalOpen(false)}
+                    onDelete={handleDelete}
+                    onPrint={(appt) => { setIsModalOpen(false); setPrintingAppts([appt]); }}
+                    onOpenWizard={(appt) => { setIsModalOpen(false); openWizard(appt); }}
+                    personalHolidays={personalHolidays}
+                    academicYearStart={activeYear}
+                    availableTags={allTags}
+                    lang={lang}
+                    messageTemplate={messageTemplate}
+                    onUpdateTemplate={setMessageTemplate}
+                />
+            )}
+
+            {isWizardOpen && (
+                <SchedulingWizardModal
+                    appointments={appointments}
+                    personalHolidays={personalHolidays}
+                    academicYearStart={activeYear}
+                    initialAppt={wizardTargetAppt}
+                    onApply={handleWizardApply}
+                    onClose={() => { setIsWizardOpen(false); setWizardTargetAppt(null); }}
+                    lang={lang}
+                />
+            )}
+
+            {isSheetsModalOpen && (
+                <GoogleSheetsModal
+                    store={store}
+                    messageTemplate={messageTemplate}
+                    linkedSheet={linkedSheet}
+                    user={googleUser}
+                    token={googleToken}
+                    isCheckingAuth={isCheckingAuth}
+                    needsAuth={needsAuth}
+                    syncStatus={syncStatus}
+                    syncError={syncError}
+                    onAuthChange={handleGoogleAuthChange}
+                    onUpdateLinkedSheet={setLinkedSheet}
+                    onApplyPulledData={handleApplyPulledData}
+                    onRunTwoWaySync={runTwoWaySync}
+                    onMarkSynced={() => { setSyncStatus('synced'); setSyncError(null); }}
+                    onShowToast={showToast}
+                    onClose={() => setIsSheetsModalOpen(false)}
+                    lang={lang}
+                />
+            )}
+
+            {isRolloverModalOpen && (
+                <RolloverModal
+                    years={store.years}
+                    defaultSourceYear={store.years[String(activeYear)]?.appointments.length ? activeYear : previousYear}
+                    defaultTargetYear={
+                        store.years[String(activeYear)]?.appointments.length
+                            ? activeYear + 1
+                            : activeYear
+                    }
+                    onClose={() => setIsRolloverModalOpen(false)}
+                    onConfirm={handleRolloverConfirm}
+                    lang={lang}
+                />
+            )}
+
+            {isClearModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 modal-enter">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-6 text-center">
+                        <div className="w-12 h-12 bg-[#D1335B]/10 text-[#D1335B] rounded-full flex items-center justify-center mx-auto mb-4">
+                            <Trash2 size={24} />
+                        </div>
+                        <h2 className="text-xl font-bold mb-2 text-[#374355]">
+                            {t.clear_data}? ({Logic.formatAcademicYear(activeYear)})
+                        </h2>
+                        <p className="text-sm text-[#8393A7] mb-6">{t.cancels_all} ({appointments.length} {t.classes_count.toLowerCase()}).</p>
+
+                        <div className="mb-6 flex items-center justify-center gap-2 cursor-pointer" onClick={() => setClearHolidays(!clearHolidays)}>
+                            <div className={`w-5 h-5 border rounded flex items-center justify-center ${clearHolidays ? 'bg-[#D1335B] border-[#D1335B] text-white' : 'bg-white border-[#ADB9C9]'}`}>
+                                {clearHolidays && <Check size={14} />}
+                            </div>
+                            <span className="text-sm text-[#53657D]">{t.remove_hol}?</span>
+                        </div>
+
+                        <div className="flex gap-2">
+                            <button onClick={() => setIsClearModalOpen(false)} className="flex-1 px-4 py-2 border border-[#ADB9C9] rounded-lg text-[#53657D] font-bold hover:bg-[#EBEFF3]">{t.cancel_btn}</button>
+                            <button onClick={handleClearData} className="flex-1 px-4 py-2 bg-[#D1335B] text-white rounded-lg font-bold hover:bg-[#D1335B]/90">{t.clear_data}</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
