@@ -28,7 +28,8 @@ const CLASSES_HEADERS = [
     'additionalDates',
     'substituteDates',
     'isSubstitute',
-    'tags'
+    'tags',
+    'color'
 ];
 
 const HOLIDAYS_HEADERS = ['year', 'date', 'label', 'type'];
@@ -90,6 +91,7 @@ export const computeSyncFingerprint = (
                     roster: a.roster || [],
                     textbooks: a.textbooks || [],
                     tags: [...(a.tags || [])].sort(),
+                    color: a.color || '',
                     excludedDates: [...(a.excludedDates || [])].sort(),
                     additionalDates: [...(a.additionalDates || [])].sort(),
                     substituteDates: [...(a.substituteDates || [])].sort(),
@@ -362,7 +364,8 @@ export const buildSheetRowsFromStore = (
                 (appt.additionalDates || []).join(', '),
                 (appt.substituteDates || []).join(', '),
                 Boolean(appt.isSubstitute),
-                (appt.tags || []).join('; ')
+                (appt.tags || []).join('; '),
+                appt.color || ''
             ]);
         });
 
@@ -482,7 +485,7 @@ export const pushStoreToSheet = async (
             method: 'POST',
             body: JSON.stringify({
                 ranges: [
-                    `${SHEET_TABS.CLASSES}!A:S`,
+                    `${SHEET_TABS.CLASSES}!A:T`,
                     `${SHEET_TABS.HOLIDAYS}!A:D`,
                     `${SHEET_TABS.GENERATED}!A:O`,
                     `${SHEET_TABS.SETTINGS}!A:B`
@@ -539,7 +542,7 @@ export const pullYearsFromSheet = async (
     }
 
     const ranges: string[] = [];
-    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:S5000`);
+    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:T5000`);
     if (tabNames.has(SHEET_TABS.HOLIDAYS)) ranges.push(`${SHEET_TABS.HOLIDAYS}!A1:D5000`);
     if (tabNames.has(SHEET_TABS.SETTINGS)) ranges.push(`${SHEET_TABS.SETTINGS}!A1:B200`);
 
@@ -604,6 +607,7 @@ export const pullYearsFromSheet = async (
                     roster: splitList(String(get(row, 'roster')), /;+/),
                     textbooks: splitList(String(get(row, 'textbooks')), /;+/),
                     tags: splitList(String(get(row, 'tags')), /;+/),
+                    color: String(get(row, 'color')).trim() || undefined,
                     excludedDates: splitList(String(get(row, 'excludedDates')), /[,;\s]+/),
                     additionalDates: splitList(String(get(row, 'additionalDates')), /[,;\s]+/),
                     substituteDates: splitList(String(get(row, 'substituteDates')), /[,;\s]+/),

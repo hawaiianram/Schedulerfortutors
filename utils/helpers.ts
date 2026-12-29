@@ -205,6 +205,7 @@ export const Logic = {
         tags: Array.isArray(raw.tags)
             ? Array.from(new Set(raw.tags.filter((tg: unknown) => typeof tg === 'string').map((tg: string) => tg.trim()).filter(Boolean)))
             : [],
+        ...(typeof raw.color === 'string' && CONSTANTS.COLORS.some(c => c.name === raw.color) ? { color: raw.color } : {}),
         observeSummerVacation: Boolean(raw.observeSummerVacation),
         excludedDates: Array.isArray(raw.excludedDates) ? raw.excludedDates : [],
         additionalDates: Array.isArray(raw.additionalDates) ? raw.additionalDates : [],
@@ -230,6 +231,7 @@ export const Logic = {
         roster: options.keepRosters ? [...(appt.roster || [])] : [],
         textbooks: options.keepTextbooks ? [...(appt.textbooks || [])] : [],
         tags: [...(appt.tags || [])],
+        ...(appt.color ? { color: appt.color } : {}),
         observeSummerVacation: Boolean(appt.observeSummerVacation),
         excludedDates: [],
         additionalDates: [],
@@ -237,11 +239,16 @@ export const Logic = {
         isSubstitute: Boolean(appt.isSubstitute),
     }),
 
-    // Generates a stable color index based on ID
+    // Uses explicit user-selected color when set, else stable color hash based on ID
     getApptColor: (appt: Appointment) => {
+        if (appt.color) {
+            const match = CONSTANTS.COLORS.find(c => c.name === appt.color);
+            if (match) return match;
+        }
         let hash = 0;
-        for (let i = 0; i < appt.id.length; i++) {
-            hash = appt.id.charCodeAt(i) + ((hash << 5) - hash);
+        const idStr = appt.id || appt.title || '';
+        for (let i = 0; i < idStr.length; i++) {
+            hash = idStr.charCodeAt(i) + ((hash << 5) - hash);
         }
         const index = Math.abs(hash) % CONSTANTS.COLORS.length;
         return CONSTANTS.COLORS[index];
@@ -433,12 +440,28 @@ export const Logic = {
         return layout;
     },
 
+    sanitizeFilename: (raw: string, fallback: string = 'schedule'): string => {
+        const cleaned = (raw || '')
+            .replace(/[\\/:*?"<>|\x00-\x1f]+/g, '')
+            .replace(/\s+/g, '_')
+            .replace(/_+/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 80);
+        return cleaned || fallback;
+    },
+
     downloadCSV: (filename: string, rows: any[][]) => {
-        const csvContent = rows.map(e => e.map(cell => `"${(cell + '').replace(/"/g, '""')}"`).join(",")).join("\n");
+        // Prepend UTF-8 BOM so Excel preserves Japanese characters
+        const csvContent = '\uFEFF' + rows.map(e => e.map(cell => `"${(String(cell ?? '')).replace(/"/g, '""')}"`).join(",")).join("\r\n");
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url);
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
 
     generateICal: (
@@ -446,183 +469,252 @@ export const Logic = {
         personalHolidays: PersonalHolidays,
         academicYearStart: number,
         privacyMode: boolean = false
-    ) => {
+    ): { eventCount: number; filename: string } | null => {
         const yearLabel = Logic.formatAcademicYear(academicYearStart);
-        const formatICalDate = (d: Date, timeStr?: { h: number, m: number }) => {
-            const year = d.getFullYear();
-            const month = pad2(d.getMonth() + 1);
-            const day = pad2(d.getDate());
-            if (timeStr) {
-                return `${year}${month}${day}T${pad2(timeStr.h)}${pad2(timeStr.m)}00`;
-            }
-            return `${year}${month}${day}`;
+
+        const formatLocalICal = (d: Date) =>
+            `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}T${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+
+        const formatUtcICal = (d: Date) =>
+            `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}${pad2(d.getUTCSeconds())}Z`;
+
+        const formatDateWithTime = (baseDate: Date, h: number, m: number, addMinutes: number = 0) => {
+            const dt = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), h, m + addMinutes, 0);
+            return formatLocalICal(dt);
         };
 
-        const escapeText = (str: string) => {
-            return str.replace(/\\/g, '\\\\')
+        const escapeText = (str: string) =>
+            (str || '')
+                .replace(/\\/g, '\\\\')
+                .replace(/\r\n|\r|\n/g, '\\n')
                 .replace(/;/g, '\\;')
-                .replace(/,/g, '\\,')
-                .replace(/\n/g, '\\n');
+                .replace(/,/g, '\\,');
+
+        // RFC 5545 line folding: max 75 UTF-8 octets per line
+        const encoder = new TextEncoder();
+        const foldLine = (line: string): string => {
+            if (encoder.encode(line).length <= 75) return line;
+            const parts: string[] = [];
+            let current = '';
+            let currentBytes = 0;
+            for (const ch of line) {
+                const chBytes = encoder.encode(ch).length;
+                const limit = parts.length === 0 ? 75 : 74; // Continuation lines start with 1 space
+                if (currentBytes + chBytes > limit && current.length > 0) {
+                    parts.push(current);
+                    current = ch;
+                    currentBytes = chBytes;
+                } else {
+                    current += ch;
+                    currentBytes += chBytes;
+                }
+            }
+            if (current.length > 0) parts.push(current);
+            return parts.join('\r\n ');
+        };
+
+        const pushLine = (lines: string[], line: string) => {
+            lines.push(foldLine(line));
+        };
+
+        const matchesFrequency = (dateNum: number, freqType: string): boolean => {
+            if (freqType === 'Weekly') return true;
+            const occ = Math.floor((dateNum - 1) / 7) + 1;
+            if (freqType === 'Monthly') return occ === 1;
+            if (freqType === '1st_3rd') return occ === 1 || occ === 3;
+            if (freqType === '2nd_4th') return occ === 2 || occ === 4;
+            return true;
         };
 
         const getDayCode = (dayIndex: number) => ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][dayIndex];
+        const buildDescription = (appt: Appointment) => {
+            const descLines: string[] = [];
+            if (privacyMode) {
+                descLines.push(`STUDENTS: ${appt.roster ? appt.roster.length : 0}`);
+            } else if (appt.roster?.length) {
+                descLines.push("STUDENTS:");
+                appt.roster.forEach(s => descLines.push(`• ${s}`));
+            }
+            if (appt.textbooks?.length) {
+                if (descLines.length > 0) descLines.push("");
+                descLines.push("MATERIALS:");
+                appt.textbooks.forEach(b => descLines.push(`• ${b}`));
+            }
+            return escapeText(descLines.join("\n"));
+        };
 
-        let icalContent = [
+        const tzid = 'Asia/Tokyo';
+        const lines: string[] = [
             "BEGIN:VCALENDAR",
             "VERSION:2.0",
             "PRODID:-//YearlySchedulerForTutors//EN",
             "CALSCALE:GREGORIAN",
-            "METHOD:PUBLISH"
-        ].join("\r\n") + "\r\n";
+            "METHOD:PUBLISH",
+            `X-WR-TIMEZONE:${tzid}`,
+            "BEGIN:VTIMEZONE",
+            `TZID:${tzid}`,
+            "BEGIN:STANDARD",
+            "DTSTART:19700101T000000",
+            "TZOFFSETFROM:+0900",
+            "TZOFFSETTO:+0900",
+            "TZNAME:JST",
+            "END:STANDARD",
+            "END:VTIMEZONE"
+        ];
+
+        const dtStampUtc = formatUtcICal(new Date());
+        // End of academic year in JST (23:59:59 JST = 14:59:59 UTC same day)
+        const untilUtc = `${academicYearStart + 1}0331T145959Z`;
+        const yearEnd = new Date(academicYearStart + 1, 2, 31);
+        let eventCount = 0;
 
         appointments.forEach(appt => {
-            const activeDays = appt.daysOfWeek || [];
+            const activeDays = Array.from(new Set(appt.daysOfWeek || [])).filter(d => d >= 0 && d <= 6);
             const annualDates = Logic.getAnnualLessonDates(appt, personalHolidays, academicYearStart);
+            if (annualDates.length === 0) return;
+
+            const safeTitle = appt.title?.trim() || 'Lesson';
+            const description = buildDescription(appt);
+            const categoriesLine = appt.tags && appt.tags.length > 0
+                ? appt.tags.map(tg => escapeText(tg)).join(',')
+                : '';
 
             activeDays.forEach(dayIdx => {
-                const freqType = (appt.dayFrequencies && appt.dayFrequencies[dayIdx]) || appt.frequency;
+                const freqType = (appt.dayFrequencies && appt.dayFrequencies[dayIdx]) || appt.frequency || 'Weekly';
                 const dayCode = getDayCode(dayIdx);
 
+                // Find the FIRST date in the academic year matching BOTH weekday and frequency rule
+                // so RFC 5545 clients never generate a phantom instance on an unmatched DTSTART
                 const startDate = new Date(academicYearStart, 3, 1);
                 while (startDate.getDay() !== dayIdx) {
                     startDate.setDate(startDate.getDate() + 1);
                 }
 
-                const endDate = new Date(academicYearStart + 1, 2, 31);
-                const untilStr = formatICalDate(endDate) + "T235959";
-
-                let rrule = "";
-                if (freqType === 'Weekly') {
-                    rrule = `FREQ=WEEKLY;BYDAY=${dayCode};UNTIL=${untilStr}`;
-                } else if (freqType === 'Monthly') {
-                    rrule = `FREQ=MONTHLY;BYDAY=1${dayCode};UNTIL=${untilStr}`;
-                } else if (freqType === '1st_3rd') {
-                    rrule = `FREQ=MONTHLY;BYDAY=1${dayCode},3${dayCode};UNTIL=${untilStr}`;
-                } else if (freqType === '2nd_4th') {
-                    rrule = `FREQ=MONTHLY;BYDAY=2${dayCode},4${dayCode};UNTIL=${untilStr}`;
-                }
-
                 const theoreticalDates: string[] = [];
-                for (let curr = new Date(startDate); curr <= endDate; curr.setDate(curr.getDate() + 7)) {
-                    const dateNum = curr.getDate();
-                    let matchesRule = false;
-                    if (freqType === 'Weekly') matchesRule = true;
-                    else {
-                        const occ = Math.floor((dateNum - 1) / 7) + 1;
-                        if (freqType === 'Monthly' && occ === 1) matchesRule = true;
-                        if (freqType === '1st_3rd' && (occ === 1 || occ === 3)) matchesRule = true;
-                        if (freqType === '2nd_4th' && (occ === 2 || occ === 4)) matchesRule = true;
-                    }
-                    if (matchesRule) {
+                let firstMatchingDate: Date | null = null;
+                for (let curr = new Date(startDate); curr <= yearEnd; curr.setDate(curr.getDate() + 7)) {
+                    if (matchesFrequency(curr.getDate(), freqType)) {
+                        if (!firstMatchingDate) firstMatchingDate = new Date(curr);
                         theoreticalDates.push(Logic.formatDateStr(curr));
                     }
                 }
 
-                const actualDates: string[] = [];
-                annualDates.forEach(({ date }) => {
-                    if (date.getDay() === dayIdx) {
-                        actualDates.push(Logic.formatDateStr(date));
+                const actualDates = annualDates
+                    .filter(({ date }) => date.getDay() === dayIdx)
+                    .map(({ date }) => Logic.formatDateStr(date));
+
+                if (actualDates.length === 0) return;
+
+                // If DTSTART itself is excluded or no theoretical dates match, emit as standalone RDATE event
+                const exDates = theoreticalDates.filter(td => !actualDates.includes(td));
+                const rDates = actualDates.filter(ad => !theoreticalDates.includes(ad));
+
+                let rrule = "";
+                if (firstMatchingDate) {
+                    if (freqType === 'Weekly') {
+                        rrule = `FREQ=WEEKLY;BYDAY=${dayCode};UNTIL=${untilUtc}`;
+                    } else if (freqType === 'Monthly') {
+                        rrule = `FREQ=MONTHLY;BYDAY=1${dayCode};UNTIL=${untilUtc}`;
+                    } else if (freqType === '1st_3rd') {
+                        rrule = `FREQ=MONTHLY;BYDAY=1${dayCode},3${dayCode};UNTIL=${untilUtc}`;
+                    } else if (freqType === '2nd_4th') {
+                        rrule = `FREQ=MONTHLY;BYDAY=2${dayCode},4${dayCode};UNTIL=${untilUtc}`;
                     }
-                });
-
-                const exDates = theoreticalDates.filter(t => !actualDates.includes(t));
-                const rDates = actualDates.filter(a => !theoreticalDates.includes(a));
-
-                const now = new Date();
-                const dtStamp = formatICalDate(now, { h: now.getHours(), m: now.getMinutes() });
-                const dtStart = formatICalDate(startDate, { h: appt.startHour, m: appt.startMinute });
-
-                const descLines: string[] = [];
-                if (privacyMode) {
-                    descLines.push(`STUDENTS: ${appt.roster ? appt.roster.length : 0}`);
-                } else if (appt.roster?.length) {
-                    descLines.push("STUDENTS:");
-                    appt.roster.forEach(s => descLines.push(`• ${s}`));
                 }
-                if (appt.textbooks?.length) {
-                    if (descLines.length > 0) descLines.push("");
-                    descLines.push("MATERIALS:");
-                    appt.textbooks.forEach(b => descLines.push(`• ${b}`));
-                }
-                const description = escapeText(descLines.join("\n"));
 
-                const startTotalM = appt.startHour * 60 + appt.startMinute;
-                const endTotalM = startTotalM + appt.durationMinutes;
-                const dtEnd = formatICalDate(startDate, { h: Math.floor(endTotalM / 60), m: endTotalM % 60 });
+                // Prefer emitting RRULE only when there are at least 2 matching dates
+                const useRRule = Boolean(firstMatchingDate && theoreticalDates.length > 0 && actualDates.some(d => theoreticalDates.includes(d)));
+                const eventStart = useRRule ? firstMatchingDate! : Logic.parseLocalDate(actualDates[0]);
+                const duration = Math.max(5, appt.durationMinutes || 45);
+                const dtStart = formatDateWithTime(eventStart, appt.startHour, appt.startMinute, 0);
+                const dtEnd = formatDateWithTime(eventStart, appt.startHour, appt.startMinute, duration);
 
-                icalContent += "BEGIN:VEVENT\r\n";
-                icalContent += `UID:${appt.id}-${academicYearStart}-${dayIdx}@yearlyscheduler\r\n`;
-                icalContent += `DTSTAMP:${dtStamp}\r\n`;
-                icalContent += `DTSTART:${dtStart}\r\n`;
-                icalContent += `DTEND:${dtEnd}\r\n`;
-                icalContent += `RRULE:${rrule}\r\n`;
+                lines.push("BEGIN:VEVENT");
+                pushLine(lines, `UID:${appt.id}-${academicYearStart}-${dayIdx}@yearlyscheduler`);
+                pushLine(lines, `DTSTAMP:${dtStampUtc}`);
+                pushLine(lines, `DTSTART;TZID=${tzid}:${dtStart}`);
+                pushLine(lines, `DTEND;TZID=${tzid}:${dtEnd}`);
 
-                if (exDates.length > 0) {
-                    const exDateStrings = exDates.map(dStr =>
-                        formatICalDate(Logic.parseLocalDate(dStr), { h: appt.startHour, m: appt.startMinute })
+                if (useRRule && rrule) {
+                    pushLine(lines, `RRULE:${rrule}`);
+                    if (exDates.length > 0) {
+                        const exDateStrings = exDates.map(dStr =>
+                            formatDateWithTime(Logic.parseLocalDate(dStr), appt.startHour, appt.startMinute, 0)
+                        );
+                        pushLine(lines, `EXDATE;TZID=${tzid}:${exDateStrings.join(',')}`);
+                    }
+                    if (rDates.length > 0) {
+                        const rDateStrings = rDates.map(dStr =>
+                            formatDateWithTime(Logic.parseLocalDate(dStr), appt.startHour, appt.startMinute, 0)
+                        );
+                        pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
+                    }
+                } else if (actualDates.length > 1) {
+                    const rDateStrings = actualDates.slice(1).map(dStr =>
+                        formatDateWithTime(Logic.parseLocalDate(dStr), appt.startHour, appt.startMinute, 0)
                     );
-                    icalContent += `EXDATE;VALUE=DATE-TIME:${exDateStrings.join(',')}\r\n`;
+                    pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
                 }
 
-                if (rDates.length > 0) {
-                    const rDateStrings = rDates.map(dStr =>
-                        formatICalDate(Logic.parseLocalDate(dStr), { h: appt.startHour, m: appt.startMinute })
-                    );
-                    icalContent += `RDATE;VALUE=DATE-TIME:${rDateStrings.join(',')}\r\n`;
-                }
-
-                icalContent += `SUMMARY:${escapeText(appt.title)}\r\n`;
-                icalContent += `LOCATION:${escapeText(appt.location)}\r\n`;
-                icalContent += `DESCRIPTION:${description}\r\n`;
-                icalContent += "END:VEVENT\r\n";
+                pushLine(lines, `SUMMARY:${escapeText(safeTitle)}`);
+                if (appt.location) pushLine(lines, `LOCATION:${escapeText(appt.location)}`);
+                if (description) pushLine(lines, `DESCRIPTION:${description}`);
+                if (categoriesLine) pushLine(lines, `CATEGORIES:${categoriesLine}`);
+                pushLine(lines, "STATUS:CONFIRMED");
+                lines.push("END:VEVENT");
+                eventCount++;
             });
 
-            // Handle Manual Additions on days NOT in the weekly pattern
+            // Handle manual additions on weekdays NOT in the recurring pattern
             const offDayDates = annualDates.filter(ad => !activeDays.includes(ad.date.getDay()));
-
             if (offDayDates.length > 0) {
                 const firstOff = offDayDates[0].date;
-                const now = new Date();
-                const dtStamp = formatICalDate(now, { h: now.getHours(), m: now.getMinutes() });
-                const dtStart = formatICalDate(firstOff, { h: appt.startHour, m: appt.startMinute });
+                const duration = Math.max(5, appt.durationMinutes || 45);
+                const dtStart = formatDateWithTime(firstOff, appt.startHour, appt.startMinute, 0);
+                const dtEnd = formatDateWithTime(firstOff, appt.startHour, appt.startMinute, duration);
 
-                const startTotalM = appt.startHour * 60 + appt.startMinute;
-                const endTotalM = startTotalM + appt.durationMinutes;
-                const dtEnd = formatICalDate(firstOff, { h: Math.floor(endTotalM / 60), m: endTotalM % 60 });
-
-                const descLines: string[] = [];
-                if (privacyMode) descLines.push(`STUDENTS: ${appt.roster ? appt.roster.length : 0}`);
-                else if (appt.roster?.length) { descLines.push("STUDENTS:"); appt.roster.forEach(s => descLines.push(`• ${s}`)); }
-                const description = escapeText(descLines.join("\n"));
-
-                icalContent += "BEGIN:VEVENT\r\n";
-                icalContent += `UID:${appt.id}-${academicYearStart}-extras@yearlyscheduler\r\n`;
-                icalContent += `DTSTAMP:${dtStamp}\r\n`;
-                icalContent += `DTSTART:${dtStart}\r\n`;
-                icalContent += `DTEND:${dtEnd}\r\n`;
-                icalContent += `SUMMARY:${escapeText(appt.title)} (Extra)\r\n`;
-                icalContent += `LOCATION:${escapeText(appt.location)}\r\n`;
-                icalContent += `DESCRIPTION:${description}\r\n`;
-
+                lines.push("BEGIN:VEVENT");
+                pushLine(lines, `UID:${appt.id}-${academicYearStart}-extras@yearlyscheduler`);
+                pushLine(lines, `DTSTAMP:${dtStampUtc}`);
+                pushLine(lines, `DTSTART;TZID=${tzid}:${dtStart}`);
+                pushLine(lines, `DTEND;TZID=${tzid}:${dtEnd}`);
                 if (offDayDates.length > 1) {
-                    const rDateStrings = offDayDates.slice(1).map(ad => formatICalDate(ad.date, { h: appt.startHour, m: appt.startMinute }));
-                    icalContent += `RDATE;VALUE=DATE-TIME:${rDateStrings.join(',')}\r\n`;
+                    const rDateStrings = offDayDates.slice(1).map(ad =>
+                        formatDateWithTime(ad.date, appt.startHour, appt.startMinute, 0)
+                    );
+                    pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
                 }
-                icalContent += "END:VEVENT\r\n";
+                pushLine(lines, `SUMMARY:${escapeText(safeTitle)} (Extra)`);
+                if (appt.location) pushLine(lines, `LOCATION:${escapeText(appt.location)}`);
+                if (description) pushLine(lines, `DESCRIPTION:${description}`);
+                if (categoriesLine) pushLine(lines, `CATEGORIES:${categoriesLine}`);
+                pushLine(lines, "STATUS:CONFIRMED");
+                lines.push("END:VEVENT");
+                eventCount++;
             }
         });
 
-        icalContent += "END:VCALENDAR";
+        if (eventCount === 0) return null;
+
+        lines.push("END:VCALENDAR");
+        const icalContent = lines.join("\r\n") + "\r\n";
+
+        const baseName = appointments.length === 1
+            ? Logic.sanitizeFilename(appointments[0].title, 'class')
+            : 'full_schedule';
+        const filename = `${baseName}_${yearLabel}.ics`;
 
         const blob = new Blob([icalContent], { type: 'text/calendar;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = appointments.length === 1
-            ? `${appointments[0].title.replace(/\s+/g, '_')}_${yearLabel}.ics`
-            : `full_schedule_${yearLabel}.ics`;
+        link.download = filename;
+        document.body.appendChild(link);
         link.click();
-        URL.revokeObjectURL(url);
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        return { eventCount, filename };
     },
 
     // Bilingual (JP/EN) Text Generator
@@ -666,63 +758,31 @@ export const Logic = {
     },
 
     generatePDF: (appt: Appointment, personalHolidays: PersonalHolidays, academicYearStart: number) => {
-        Logic.generateGroupPDF([appt], personalHolidays, academicYearStart);
+        return Logic.generateGroupPDF([appt], personalHolidays, academicYearStart);
     },
 
-    generateGroupPDF: (appts: Appointment[], personalHolidays: PersonalHolidays, academicYearStart: number) => {
+    generateGroupPDF: (
+        appts: Appointment[],
+        personalHolidays: PersonalHolidays,
+        academicYearStart: number
+    ): { pageCount: number; filename: string } | null => {
+        if (!appts || appts.length === 0) return null;
+
         const yearLabel = Logic.formatAcademicYear(academicYearStart);
         const schedule = Logic.getCombinedSchedule(appts, personalHolidays, academicYearStart);
-        const doc = new jsPDF();
+        const safeBase = appts.length === 1
+            ? Logic.sanitizeFilename(appts[0].title, 'class')
+            : 'Combined_Schedule';
+        const filename = `${safeBase}_${yearLabel}.pdf`;
 
-        doc.setTextColor(0, 129, 213);
-        doc.setFontSize(24);
-        doc.setFont("helvetica", "bold");
-        doc.text("Yearly Scheduler for Tutors", 20, 20);
+        const formatRange = (a: Appointment) => {
+            const endMin = a.startHour * 60 + a.startMinute + a.durationMinutes;
+            return `${Logic.formatTime(a.startHour, a.startMinute)} - ${Logic.formatTime(Math.floor(endMin / 60), endMin % 60)}`;
+        };
 
-        doc.setTextColor(55, 67, 85);
-
-        const mainTitle = appts.length === 1 ? appts[0].title : "Combined Schedule";
-        doc.setFontSize(18);
-        doc.setFont("helvetica", "normal");
-        doc.text(mainTitle, 20, 32);
-
-        doc.setFontSize(11);
-        doc.setTextColor(100);
-        doc.text(`${yearLabel} Academic Schedule`, 20, 38);
-
-        let y = 48;
-        doc.setTextColor(55, 67, 85);
-        doc.setFontSize(10);
-
+        const mainTitle = appts.length === 1 ? (appts[0].title || 'Untitled Class') : "Combined Schedule";
         const locations = Array.from(new Set(appts.map(a => a.location || 'TBD'))).join(', ');
-        doc.text(`Location: ${locations}`, 20, y);
-        y += 6;
-
-        if (appts.length > 1) {
-            appts.forEach(a => {
-                const timeRange = `${Logic.formatTime(a.startHour, a.startMinute)} - ${Logic.formatTime(a.startHour + Math.floor((a.startMinute + a.durationMinutes) / 60), (a.startMinute + a.durationMinutes) % 60)}`;
-                const color = Logic.getPDFColor(a);
-                doc.setTextColor(color[0], color[1], color[2]);
-                doc.text(`• ${a.title}: ${timeRange}`, 20, y);
-                y += 5;
-            });
-            y += 4;
-        } else {
-            const appt = appts[0];
-            const timeRange = `${Logic.formatTime(appt.startHour, appt.startMinute)} - ${Logic.formatTime(appt.startHour + Math.floor((appt.startMinute + appt.durationMinutes) / 60), (appt.startMinute + appt.durationMinutes) % 60)}`;
-            doc.text(`Time: ${timeRange}`, 20, y);
-            y += 6;
-        }
-
-        doc.setTextColor(55, 67, 85);
         const totalSlots = schedule.reduce((sum, day) => sum + day.items.length, 0);
-        doc.text(`Total Classes: ${totalSlots}`, 20, y);
-
-        y += 15;
-        doc.setFontSize(14);
-        doc.setTextColor(0, 129, 213);
-        doc.text("Schedule Dates", 20, y);
-        y += 10;
 
         const grouped: Record<string, typeof schedule> = {};
         schedule.forEach(day => {
@@ -730,90 +790,426 @@ export const Logic = {
             if (!grouped[key]) grouped[key] = [];
             grouped[key].push(day);
         });
+        const sortedKeys = Object.keys(grouped).sort();
+
+        // Detect characters outside Latin-1 (e.g. Japanese kanji/kana) so we render with system fonts via Canvas instead of garbled Helvetica
+        const textBlob = [
+            mainTitle,
+            locations,
+            ...appts.flatMap(a => [a.title, a.location, ...(a.tags || [])])
+        ].join(' ');
+        const needsUnicodeCanvas = /[^\x00-\xFF]/.test(textBlob);
+
+        if (needsUnicodeCanvas && typeof document !== 'undefined') {
+            // High-DPI A4 canvas renderer (210mm x 297mm at ~150dpi -> 1240 x 1754)
+            const W = 1240;
+            const H = 1754;
+            const M = 80;
+            const colGap = 36;
+            const colCount = 3;
+            const colW = (W - M * 2 - colGap * (colCount - 1)) / colCount;
+            const fontStack = '"Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Segoe UI", sans-serif';
+
+            const canvases: HTMLCanvasElement[] = [];
+            let canvas = document.createElement('canvas');
+            canvas.width = W;
+            canvas.height = H;
+            let ctx = canvas.getContext('2d')!;
+
+            const initPage = (isFirst: boolean) => {
+                canvas = document.createElement('canvas');
+                canvas.width = W;
+                canvas.height = H;
+                ctx = canvas.getContext('2d')!;
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, W, H);
+                canvases.push(canvas);
+                if (!isFirst) {
+                    ctx.fillStyle = '#0081D5';
+                    ctx.font = `700 22px ${fontStack}`;
+                    ctx.fillText('Yearly Scheduler for Tutors', M, 56);
+                    ctx.fillStyle = '#8393A7';
+                    ctx.font = `500 18px ${fontStack}`;
+                    ctx.fillText(`${mainTitle} (${yearLabel})`, W - M - ctx.measureText(`${mainTitle} (${yearLabel})`).width, 56);
+                    ctx.strokeStyle = '#EBEFF3';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(M, 72);
+                    ctx.lineTo(W - M, 72);
+                    ctx.stroke();
+                }
+            };
+
+            const wrapText = (text: string, maxWidth: number): string[] => {
+                if (!text) return [''];
+                const out: string[] = [];
+                let line = '';
+                for (const ch of text) {
+                    const test = line + ch;
+                    if (ctx.measureText(test).width > maxWidth && line.length > 0) {
+                        out.push(line);
+                        line = ch;
+                    } else {
+                        line = test;
+                    }
+                }
+                if (line) out.push(line);
+                return out;
+            };
+
+            initPage(true);
+            let y = 90;
+
+            ctx.fillStyle = '#0081D5';
+            ctx.font = `700 36px ${fontStack}`;
+            ctx.fillText('Yearly Scheduler for Tutors', M, y);
+            y += 48;
+
+            ctx.fillStyle = '#374355';
+            ctx.font = `700 28px ${fontStack}`;
+            wrapText(mainTitle, W - M * 2).forEach(line => {
+                ctx.fillText(line, M, y);
+                y += 36;
+            });
+
+            ctx.fillStyle = '#8393A7';
+            ctx.font = `500 20px ${fontStack}`;
+            ctx.fillText(`${yearLabel} Academic Schedule  •  ${totalSlots} Lessons`, M, y);
+            y += 34;
+
+            ctx.fillStyle = '#53657D';
+            ctx.font = `600 19px ${fontStack}`;
+            wrapText(`Location: ${locations}`, W - M * 2).forEach(line => {
+                ctx.fillText(line, M, y);
+                y += 28;
+            });
+
+            if (appts.length === 1) {
+                ctx.fillText(`Time: ${formatRange(appts[0])}`, M, y);
+                y += 28;
+            } else {
+                appts.forEach(a => {
+                    if (y > H - 140) {
+                        initPage(false);
+                        y = 110;
+                    }
+                    ctx.fillStyle = Logic.getApptColor(a).hex;
+                    const label = `• ${a.title || 'Lesson'}: ${formatRange(a)}`;
+                    wrapText(label, W - M * 2).forEach(line => {
+                        ctx.fillText(line, M, y);
+                        y += 24;
+                    });
+                });
+            }
+
+            y += 18;
+            ctx.strokeStyle = '#0081D5';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(M, y);
+            ctx.lineTo(W - M, y);
+            ctx.stroke();
+            y += 40;
+
+            let col = 0;
+            let colTopY = y;
+            let curY = y;
+            const bottomLimit = H - 80;
+
+            const advanceColumn = () => {
+                col++;
+                if (col >= colCount) {
+                    initPage(false);
+                    col = 0;
+                    colTopY = 110;
+                }
+                curY = colTopY;
+            };
+
+            sortedKeys.forEach(key => {
+                const monthDays = grouped[key];
+                const monthHeader = monthDays[0].date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+
+                if (curY + 80 > bottomLimit) advanceColumn();
+
+                const x = M + col * (colW + colGap);
+                ctx.fillStyle = '#0081D5';
+                ctx.font = `700 20px ${fontStack}`;
+                ctx.fillText(monthHeader, x, curY);
+                curY += 10;
+                ctx.strokeStyle = '#C9D3DF';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(x, curY);
+                ctx.lineTo(x + colW, curY);
+                ctx.stroke();
+                curY += 24;
+
+                monthDays.forEach(day => {
+                    const dayStr = `${day.date.getMonth() + 1}/${day.date.getDate()} (${CONSTANTS.DAYS[day.date.getDay()]})`;
+                    const detailStr = appts.length === 1
+                        ? `#${day.items[0].lessonNum} ${day.items[0].timeStr}${day.items[0].isSub ? ' (Sub)' : ''}`
+                        : day.items.map(it => `${it.appt.title || 'Lesson'}${it.isSub ? '(S)' : ''}`).join(', ');
+
+                    ctx.font = `500 16px ${fontStack}`;
+                    const dateW = 104;
+                    const wrappedDetails = wrapText(detailStr, colW - dateW);
+                    const rowH = Math.max(24, wrappedDetails.length * 20 + 6);
+
+                    if (curY + rowH > bottomLimit) {
+                        advanceColumn();
+                        const newX = M + col * (colW + colGap);
+                        ctx.fillStyle = '#8393A7';
+                        ctx.font = `700 16px ${fontStack}`;
+                        ctx.fillText(`${monthHeader} (cont.)`, newX, curY);
+                        curY += 24;
+                    }
+
+                    const rx = M + col * (colW + colGap);
+                    ctx.fillStyle = '#374355';
+                    ctx.font = `600 16px ${fontStack}`;
+                    ctx.fillText(dayStr, rx, curY);
+
+                    ctx.font = `500 15px ${fontStack}`;
+                    wrappedDetails.forEach((line, i) => {
+                        ctx.fillStyle = appts.length === 1 ? '#53657D' : '#374355';
+                        ctx.fillText(line, rx + dateW, curY + i * 20);
+                    });
+
+                    curY += rowH;
+                });
+
+                curY += 20;
+            });
+
+            // Stamp page numbers
+            const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+            canvases.forEach((c, idx) => {
+                const cctx = c.getContext('2d')!;
+                cctx.fillStyle = '#8393A7';
+                cctx.font = `500 16px ${fontStack}`;
+                const footer = `Page ${idx + 1} of ${canvases.length}`;
+                cctx.fillText(footer, W - M - cctx.measureText(footer).width, H - 36);
+
+                if (idx > 0) doc.addPage();
+                doc.addImage(c.toDataURL('image/png'), 'PNG', 0, 0, 210, 297);
+            });
+
+            doc.save(filename);
+            return { pageCount: canvases.length, filename };
+        }
+
+        // Crisp vector PDF path for Latin-1 / English schedules
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const pageHeight = doc.internal.pageSize.getHeight();
+        const margin = 15;
+        const bottomLimit = pageHeight - 16;
+
+        doc.setTextColor(0, 129, 213);
+        doc.setFontSize(20);
+        doc.setFont("helvetica", "bold");
+        doc.text("Yearly Scheduler for Tutors", margin, 18);
+
+        doc.setTextColor(55, 67, 85);
+        doc.setFontSize(15);
+        doc.setFont("helvetica", "bold");
+        const titleLines = doc.splitTextToSize(mainTitle, pageWidth - margin * 2);
+        doc.text(titleLines, margin, 28);
+        let y = 28 + titleLines.length * 6.5;
 
         doc.setFontSize(10);
-        doc.setTextColor(0);
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(110);
+        doc.text(`${yearLabel} Academic Schedule  |  Total Classes: ${totalSlots}`, margin, y);
+        y += 7;
 
+        doc.setTextColor(55, 67, 85);
+        doc.setFontSize(9.5);
+        const locLines = doc.splitTextToSize(`Location: ${locations}`, pageWidth - margin * 2);
+        doc.text(locLines, margin, y);
+        y += locLines.length * 5 + 1;
+
+        if (appts.length === 1) {
+            doc.text(`Time: ${formatRange(appts[0])}`, margin, y);
+            y += 6;
+        } else {
+            appts.forEach(a => {
+                if (y > bottomLimit - 10) {
+                    doc.addPage();
+                    y = 18;
+                }
+                const color = Logic.getPDFColor(a);
+                doc.setTextColor(color[0], color[1], color[2]);
+                const summaryLines = doc.splitTextToSize(`• ${a.title || 'Lesson'}: ${formatRange(a)}`, pageWidth - margin * 2);
+                doc.text(summaryLines, margin, y);
+                y += summaryLines.length * 4.5;
+            });
+            y += 2;
+        }
+
+        doc.setDrawColor(0, 129, 213);
+        doc.setLineWidth(0.6);
+        doc.line(margin, y, pageWidth - margin, y);
+        y += 8;
+
+        doc.setFontSize(11);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(0, 129, 213);
+        doc.text("Schedule Dates", margin, y);
+        y += 7;
+
+        const colCount = 3;
+        const colGap = 6;
+        const colWidth = (pageWidth - margin * 2 - colGap * (colCount - 1)) / colCount;
         let col = 0;
-        const colWidth = 60;
-        const startY = y;
+        let colStartY = y;
 
-        const sortedKeys = Object.keys(grouped).sort();
+        const advanceColumn = () => {
+            col++;
+            if (col >= colCount) {
+                doc.addPage();
+                col = 0;
+                colStartY = 18;
+            }
+            y = colStartY;
+        };
 
         sortedKeys.forEach((key) => {
             const monthDays = grouped[key];
             const firstDate = monthDays[0].date;
             const monthHeader = firstDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-            if (y > 250) {
-                y = startY;
-                col++;
-                if (col > 2) {
-                    doc.addPage();
-                    y = 20;
-                    col = 0;
-                }
-            }
+            if (y + 18 > bottomLimit) advanceColumn();
 
+            const x = margin + col * (colWidth + colGap);
             doc.setFont("helvetica", "bold");
-            doc.setTextColor(173, 185, 201);
-            doc.text(monthHeader, 20 + (col * colWidth), y);
-            y += 6;
-
-            doc.setFont("helvetica", "normal");
-            doc.setTextColor(55, 67, 85);
+            doc.setFontSize(9.5);
+            doc.setTextColor(0, 129, 213);
+            doc.text(monthHeader, x, y);
+            y += 1.5;
+            doc.setDrawColor(201, 211, 223);
+            doc.setLineWidth(0.25);
+            doc.line(x, y, x + colWidth, y);
+            y += 4.5;
 
             monthDays.forEach(day => {
                 const dayStr = `${day.date.getMonth() + 1}/${day.date.getDate()} (${CONSTANTS.DAYS[day.date.getDay()]})`;
+                const detailStr = appts.length === 1
+                    ? `#${day.items[0].lessonNum} ${day.items[0].timeStr}${day.items[0].isSub ? ' (S)' : ''}`
+                    : day.items.map(item => `${item.appt.title || 'Lesson'}${item.isSub ? '(S)' : ''}`).join(', ');
 
-                doc.setTextColor(55, 67, 85);
-                doc.text(dayStr, 20 + (col * colWidth), y);
+                doc.setFontSize(8);
+                const dateColW = 19;
+                const detailLines = doc.splitTextToSize(detailStr, colWidth - dateColW);
+                const rowH = Math.max(4.5, detailLines.length * 3.8 + 0.8);
 
-                const timeX = 20 + (col * colWidth) + 30;
-                let currentX = timeX;
-
-                if (appts.length === 1) {
-                    doc.text(`#${day.items[0].lessonNum} ${day.items[0].timeStr}`, timeX, y);
-                } else {
-                    day.items.forEach((item, idx) => {
-                        const title = item.appt.title;
-                        const color = Logic.getPDFColor(item.appt);
-                        doc.setTextColor(color[0], color[1], color[2]);
-                        doc.text(title + (item.isSub ? '(S)' : ''), currentX, y);
-                        currentX += doc.getTextWidth(title + (item.isSub ? '(S)' : '')) + 2;
-
-                        if (idx < day.items.length - 1) {
-                            doc.setTextColor(0, 0, 0);
-                            doc.text(",", currentX, y);
-                            currentX += 3;
-                        }
-                    });
+                if (y + rowH > bottomLimit) {
+                    advanceColumn();
+                    const nx = margin + col * (colWidth + colGap);
+                    doc.setFont("helvetica", "bold");
+                    doc.setFontSize(8);
+                    doc.setTextColor(131, 147, 167);
+                    doc.text(`${monthHeader} (cont.)`, nx, y);
+                    y += 4.5;
                 }
 
-                y += 5;
+                const rx = margin + col * (colWidth + colGap);
+                doc.setFont("helvetica", "bold");
+                doc.setTextColor(55, 67, 85);
+                doc.text(dayStr, rx, y);
+
+                doc.setFont("helvetica", "normal");
+                doc.setTextColor(appts.length === 1 ? 83 : 55, appts.length === 1 ? 101 : 67, appts.length === 1 ? 125 : 85);
+                doc.text(detailLines, rx + dateColW, y);
+                y += rowH;
             });
-            y += 6;
+
+            y += 4;
         });
 
-        const filename = appts.length === 1 ? appts[0].title : "Combined_Schedule";
-        doc.save(`${filename.replace(/\s+/g, '_')}_${yearLabel}.pdf`);
+        const totalPages = doc.getNumberOfPages();
+        for (let p = 1; p <= totalPages; p++) {
+            doc.setPage(p);
+            doc.setFontSize(8);
+            doc.setFont("helvetica", "normal");
+            doc.setTextColor(150);
+            doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 8, { align: 'right' });
+        }
+
+        doc.save(filename);
+        return { pageCount: totalPages, filename };
+    },
+
+    findNearestOpenDates: (
+        appt: Appointment,
+        fromDateStr: string,
+        allAppointments: Appointment[],
+        personalHolidays: PersonalHolidays,
+        academicYearStart: number,
+        limit: number = 3
+    ): string[] => {
+        const yearMin = `${academicYearStart}-04-01`;
+        const yearMax = `${academicYearStart + 1}-03-31`;
+        const fromDate = Logic.parseLocalDate(fromDateStr);
+        const nationalHolidays = Logic.getAcademicYearHolidays(academicYearStart);
+        const scheduleMap = Logic.buildScheduleMapByDate(allAppointments, personalHolidays, academicYearStart, appt.id);
+        const ownDates = new Set(
+            Logic.getAnnualLessonDates(appt, personalHolidays, academicYearStart).map(d => Logic.formatDateStr(d.date))
+        );
+        const preferredDays = new Set(appt.daysOfWeek || []);
+
+        const candidates: { dateStr: string; dist: number; preferredDay: boolean }[] = [];
+        const start = new Date(academicYearStart, 3, 1);
+        const end = new Date(academicYearStart + 1, 2, 31);
+
+        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+            const dateStr = Logic.formatDateStr(d);
+            if (dateStr === fromDateStr || dateStr < yearMin || dateStr > yearMax) continue;
+            if (ownDates.has(dateStr)) continue;
+            if (nationalHolidays[dateStr] || personalHolidays[dateStr]) continue;
+            if (Logic.isObon(d.getMonth(), d.getDate())) continue;
+            if (appt.observeSummerVacation && Logic.isSummerVacation(d.getMonth(), d.getDate())) continue;
+
+            const conflicts = Logic.findConflictsOnDate(
+                dateStr,
+                appt.startHour,
+                appt.startMinute,
+                appt.durationMinutes,
+                scheduleMap,
+                appt.id
+            );
+            if (conflicts.length > 0) continue;
+
+            const dist = Math.abs(d.getTime() - fromDate.getTime());
+            const isPreferredDay = preferredDays.has(d.getDay());
+            candidates.push({ dateStr, dist, preferredDay: isPreferredDay });
+        }
+
+        candidates.sort((a, b) => {
+            if (a.preferredDay !== b.preferredDay) return a.preferredDay ? -1 : 1;
+            return a.dist - b.dist;
+        });
+
+        return candidates.slice(0, limit).map(c => c.dateStr);
     },
 
     generateAppointmentCSV: (appt: Appointment, personalHolidays: PersonalHolidays, academicYearStart: number) => {
         const yearLabel = Logic.formatAcademicYear(academicYearStart);
         const dates = Logic.getAnnualLessonDates(appt, personalHolidays, academicYearStart);
-        const headers = ['Lesson #', 'Date', 'Day', 'Start Time', 'Duration', 'Class', 'Location', 'Substitute?'];
+        const headers = ['Lesson #', 'Date', 'Day', 'Start Time', 'Duration', 'Class', 'Location', 'Tags', 'Substitute?'];
         const rows = dates.map(({ date, lessonNum, isSub }) => [
             lessonNum,
-            date.toLocaleDateString('ja-JP'),
+            Logic.formatDateStr(date),
             CONSTANTS.DAYS[date.getDay()],
             Logic.formatTime(appt.startHour, appt.startMinute),
             appt.durationMinutes,
             appt.title,
             appt.location,
+            (appt.tags || []).join('; '),
             isSub ? 'Yes' : 'No'
         ]);
-        Logic.downloadCSV(`${appt.title.replace(/\s+/g, '_')}_${yearLabel}_schedule.csv`, [headers, ...rows]);
+        Logic.downloadCSV(`${Logic.sanitizeFilename(appt.title, 'class')}_${yearLabel}_schedule.csv`, [headers, ...rows]);
     },
 
     generateLineSummary: (appointments: Appointment[], academicYearStart: number) => {

@@ -18,6 +18,7 @@ export interface Appointment {
     roster: string[];
     textbooks?: string[];
     tags?: string[];
+    color?: string;
     observeSummerVacation: boolean;
 
     excludedDates: string[];

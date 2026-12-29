@@ -188,6 +188,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             roster: existingAppt?.roster ? [...existingAppt.roster] : (initialAppt?.roster ? [...initialAppt.roster] : []),
             textbooks: existingAppt?.textbooks ? [...existingAppt.textbooks] : (initialAppt?.textbooks ? [...initialAppt.textbooks] : []),
             tags: existingAppt?.tags ? [...existingAppt.tags] : (initialAppt?.tags ? [...initialAppt.tags] : []),
+            color: existingAppt?.color ?? initialAppt?.color,
             observeSummerVacation: params.observeSummerVacation,
             excludedDates: [],
             additionalDates: [],

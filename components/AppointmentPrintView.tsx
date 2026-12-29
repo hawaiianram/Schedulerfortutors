@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Appointment, PersonalHolidays, Language } from '../types';
 import { Logic } from '../utils/helpers';
 import { CONSTANTS } from '../constants';
-import { ChevronLeft, Printer, Calendar, List } from 'lucide-react';
+import { ChevronLeft, Printer, Calendar, List, Download } from 'lucide-react';
 
 interface Props {
     appts: Appointment[];
@@ -40,7 +40,7 @@ export const AppointmentPrintView: React.FC<Props> = ({
 
     const relevantDays = useMemo(() => {
         const days = new Set<number>();
-        appts.forEach(a => a.daysOfWeek.forEach(d => days.add(d)));
+        appts.forEach(a => (a.daysOfWeek || []).forEach(d => days.add(d)));
         return Array.from(days).sort();
     }, [appts]);
 
@@ -185,34 +185,42 @@ export const AppointmentPrintView: React.FC<Props> = ({
     };
 
     return (
-        <div className="min-h-screen bg-white text-[#374355] p-6 max-w-[210mm] mx-auto">
+        <div className="min-h-screen bg-white text-[#374355] p-4 sm:p-6 max-w-[210mm] mx-auto">
             {/* No Print Controls */}
-            <div className="no-print mb-6 flex justify-between items-center bg-[#EBEFF3] p-4 rounded-lg">
-                <div className="flex items-center gap-4">
-                    <button onClick={onBack} className="flex items-center gap-2 text-[#53657D] hover:text-[#374355] font-bold">
-                        <ChevronLeft /> {t.back_cal}
+            <div className="no-print mb-6 flex flex-wrap justify-between items-center gap-3 bg-[#EBEFF3] p-3 sm:p-4 rounded-lg">
+                <div className="flex flex-wrap items-center gap-3">
+                    <button onClick={onBack} className="flex items-center gap-1.5 text-[#53657D] hover:text-[#374355] font-bold text-sm">
+                        <ChevronLeft size={18} /> {t.back_cal}
                     </button>
-                    <div className="h-6 w-px bg-[#ADB9C9]"></div>
+                    <div className="h-6 w-px bg-[#ADB9C9] hidden sm:block"></div>
                     <div className="flex bg-white rounded-lg p-1 border border-[#ADB9C9]">
-                        <button onClick={() => setViewMode('list')} className={`px-3 py-1.5 rounded flex items-center gap-2 text-sm font-bold ${viewMode === 'list' ? 'bg-[#0081D5] text-white shadow' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}>
+                        <button onClick={() => setViewMode('list')} className={`px-3 py-1.5 rounded flex items-center gap-1.5 text-xs sm:text-sm font-bold ${viewMode === 'list' ? 'bg-[#0081D5] text-white shadow' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}>
                             <List size={14} /> {t.list_view}
                         </button>
-                        <button onClick={() => setViewMode('calendar')} className={`px-3 py-1.5 rounded flex items-center gap-2 text-sm font-bold ${viewMode === 'calendar' ? 'bg-[#0081D5] text-white shadow' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}>
+                        <button onClick={() => setViewMode('calendar')} className={`px-3 py-1.5 rounded flex items-center gap-1.5 text-xs sm:text-sm font-bold ${viewMode === 'calendar' ? 'bg-[#0081D5] text-white shadow' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}>
                             <Calendar size={14} /> {t.calendar_view}
                         </button>
                     </div>
                 </div>
-                <button onClick={() => window.print()} className="bg-[#0081D5] text-white px-4 py-2 rounded font-bold flex items-center gap-2 hover:bg-[#0081D5]/90">
-                    <Printer size={16} /> {t.print_now}
-                </button>
+                <div className="flex items-center gap-2">
+                    <button
+                        onClick={() => Logic.generateGroupPDF(appts, personalHolidays, academicYearStart)}
+                        className="bg-white border border-[#0081D5] text-[#0081D5] px-3.5 py-2 rounded font-bold flex items-center gap-1.5 text-xs sm:text-sm hover:bg-[#0081D5]/10"
+                    >
+                        <Download size={15} /> {t.download_pdf}
+                    </button>
+                    <button onClick={() => window.print()} className="bg-[#0081D5] text-white px-3.5 py-2 rounded font-bold flex items-center gap-1.5 text-xs sm:text-sm hover:bg-[#0081D5]/90">
+                        <Printer size={15} /> {t.print_now}
+                    </button>
+                </div>
             </div>
 
             {/* Header */}
             <div className="pb-3 mb-4 border-b-2 border-[#0081D5]">
-                <div className="flex justify-between items-end">
-                    <div>
-                        <div className="text-xl font-medium text-[#0081D5] font-brand mb-1 leading-none">Tim the Teacher</div>
-                        <h1 className="text-3xl font-bold uppercase tracking-tight text-[#374355] leading-none">{mainTitle}</h1>
+                <div className="flex justify-between items-end gap-3">
+                    <div className="min-w-0">
+                        <div className="text-lg sm:text-xl font-medium text-[#0081D5] font-brand mb-1 leading-none">Yearly Scheduler for Tutors</div>
+                        <h1 className="text-2xl sm:text-3xl font-bold uppercase tracking-tight text-[#374355] leading-tight break-words">{mainTitle}</h1>
                     </div>
                     <div className="text-right">
                         <div className="flex items-baseline gap-2 justify-end">
@@ -247,7 +255,7 @@ export const AppointmentPrintView: React.FC<Props> = ({
                         <div className="font-bold text-[#8393A7] uppercase tracking-wider mb-1">{t.inc_classes}</div>
                         <div className="space-y-1">
                             {appts.map(a => {
-                                const days = a.daysOfWeek.map(d => CONSTANTS.DAYS[d]).join(', ');
+                                const days = (a.daysOfWeek || []).map(d => (lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS)[d]).join(', ');
                                 const count = classCounts[a.id];
                                 return (
                                     <div key={a.id} className="flex justify-between items-center bg-white px-2 py-1 rounded border border-[#ADB9C9]/50">
@@ -269,7 +277,7 @@ export const AppointmentPrintView: React.FC<Props> = ({
 
             {/* VIEW MODE: CALENDAR */}
             {viewMode === 'calendar' && (
-                <div className="grid grid-cols-3 gap-6 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 text-xs">
                     {Object.keys(calendarMonths).sort().map(monthKey => {
                         const days = calendarMonths[monthKey];
                         const firstDay = days[0];
@@ -280,8 +288,8 @@ export const AppointmentPrintView: React.FC<Props> = ({
                             <div key={monthKey} className="break-inside-avoid mb-4">
                                 <h3 className="font-bold text-[#0081D5] mb-1.5 border-b border-[#0081D5]/20 text-sm">{monthName}</h3>
                                 <div className="grid grid-cols-7 border-l border-t border-[#ADB9C9] text-center">
-                                    {CONSTANTS.DAYS.map(d => (
-                                        <div key={d} className="bg-[#EBEFF3] border-r border-b border-[#ADB9C9] text-[9px] text-[#8393A7] font-bold py-0.5">{d.charAt(0)}</div>
+                                    {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map(d => (
+                                        <div key={d} className="bg-[#EBEFF3] border-r border-b border-[#ADB9C9] text-[9px] text-[#8393A7] font-bold py-0.5">{lang === 'ja' ? d : d.charAt(0)}</div>
                                     ))}
                                     {Array.from({ length: startOffset }).map((_, i) => <div key={`empty-${i}`} className="bg-white border-r border-b border-[#ADB9C9]"></div>)}
                                     {days.map(date => {
@@ -385,7 +393,7 @@ export const AppointmentPrintView: React.FC<Props> = ({
             )}
 
             <div className="mt-8 pt-4 border-t border-[#EBEFF3] flex justify-between items-center text-[#ADB9C9] text-[10px]">
-                <div className="font-brand font-bold text-[#0081D5]/50">Tim the Teacher</div>
+                <div className="font-brand font-bold text-[#0081D5]/50">Yearly Scheduler for Tutors</div>
                 <div>{t.gen_on} {new Date().toLocaleDateString()}</div>
             </div>
         </div>

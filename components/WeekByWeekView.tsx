@@ -15,7 +15,8 @@ import {
     CalendarOff,
     Sparkles,
     RotateCcw,
-    Flag
+    Flag,
+    ArrowRightLeft
 } from 'lucide-react';
 
 interface ScheduledEntry {
@@ -36,6 +37,7 @@ interface SuggestedSlot {
 
 interface Props {
     appointments: Appointment[];
+    allAppointments?: Appointment[];
     personalHolidays: PersonalHolidays;
     academicYearStart: number;
     weekIndex: number;
@@ -49,6 +51,7 @@ interface Props {
 
 export const WeekByWeekView: React.FC<Props> = ({
     appointments,
+    allAppointments,
     personalHolidays,
     academicYearStart,
     weekIndex,
@@ -59,6 +62,7 @@ export const WeekByWeekView: React.FC<Props> = ({
     onShowToast,
     lang
 }) => {
+    const conflictPool = allAppointments || appointments;
     const t = CONSTANTS.TRANSLATIONS[lang];
     const yearMin = `${academicYearStart}-04-01`;
     const yearMax = `${academicYearStart + 1}-03-31`;
@@ -80,7 +84,7 @@ export const WeekByWeekView: React.FC<Props> = ({
     const safeWeekIndex = Math.min(Math.max(0, weekIndex), Math.max(0, weeks.length - 1));
     const currentWeek = weeks[safeWeekIndex];
 
-    // Precompute annual schedule map once per data change
+    // Precompute annual schedule map once per data change (filtered for display)
     const scheduleMap = useMemo(() => {
         const map = new Map<string, ScheduledEntry[]>();
         appointments.forEach(appt => {
@@ -104,6 +108,31 @@ export const WeekByWeekView: React.FC<Props> = ({
         return map;
     }, [appointments, personalHolidays, academicYearStart]);
 
+    // Full schedule map across all classes so filtering never hides real double-bookings or blockers
+    const fullScheduleMap = useMemo(() => {
+        if (conflictPool === appointments) return scheduleMap;
+        const map = new Map<string, ScheduledEntry[]>();
+        conflictPool.forEach(appt => {
+            const dates = Logic.getAnnualLessonDates(appt, personalHolidays, academicYearStart);
+            const additionalSet = new Set(appt.additionalDates || []);
+            dates.forEach(d => {
+                const key = Logic.formatDateStr(d.date);
+                const list = map.get(key) || [];
+                list.push({
+                    appt,
+                    lessonNum: d.lessonNum,
+                    isSub: d.isSub,
+                    isExtra: additionalSet.has(key)
+                });
+                map.set(key, list);
+            });
+        });
+        map.forEach(list => {
+            list.sort((a, b) => (a.appt.startHour * 60 + a.appt.startMinute) - (b.appt.startHour * 60 + b.appt.startMinute));
+        });
+        return map;
+    }, [conflictPool, appointments, scheduleMap, personalHolidays, academicYearStart]);
+
     // Annual scheduled count per appointment
     const scheduledCounts = useMemo(() => {
         const counts = new Map<string, number>();
@@ -116,15 +145,21 @@ export const WeekByWeekView: React.FC<Props> = ({
     // Find every week index across the academic year that has a real date-level double booking
     const conflictWeekIndices = useMemo(() => {
         const set = new Set<number>();
-        scheduleMap.forEach((entries, dateStr) => {
+        const visibleIds = new Set(appointments.map(a => a.id));
+        fullScheduleMap.forEach((entries, dateStr) => {
             if (entries.length < 2) return;
             const conflicts = Logic.getDateConflictPairs(entries);
             if (conflicts.size > 0) {
-                set.add(Logic.getWeekIndexForDate(dateStr, weeks));
+                for (const id of conflicts.keys()) {
+                    if (visibleIds.has(id)) {
+                        set.add(Logic.getWeekIndexForDate(dateStr, weeks));
+                        break;
+                    }
+                }
             }
         });
         return Array.from(set).sort((a, b) => a - b);
-    }, [scheduleMap, weeks]);
+    }, [fullScheduleMap, appointments, weeks]);
 
     // Compute academic-year months for quick Jump-to-Month selector
     const monthOptions = useMemo(() => {
@@ -152,13 +187,21 @@ export const WeekByWeekView: React.FC<Props> = ({
             const isObon = Logic.isObon(date.getMonth(), date.getDate());
             const isSummer = Logic.isSummerVacation(date.getMonth(), date.getDate());
             const entries = inYear ? (scheduleMap.get(dateStr) || []) : [];
-            const conflictMap = Logic.getDateConflictPairs(entries);
+            const fullEntries = inYear ? (fullScheduleMap.get(dateStr) || []) : [];
+            const fullConflictMap = Logic.getDateConflictPairs(fullEntries);
+            const visibleIds = new Set(entries.map(e => e.appt.id));
+            const conflictMap = new Map<string, Appointment[]>();
+            fullConflictMap.forEach((others, id) => {
+                if (visibleIds.has(id)) {
+                    conflictMap.set(id, others);
+                }
+            });
 
             // Compute open-slot suggestions for under-quota classes on this day
             const suggestions: SuggestedSlot[] = [];
             if (inYear && !natHol && !persHol && !isObon) {
-                const scheduledIds = new Set(entries.map(e => e.appt.id));
-                const activeBlockers = entries.filter(e => !e.appt.isSubstitute && !e.isSub);
+                const scheduledIds = new Set(fullEntries.map(e => e.appt.id));
+                const activeBlockers = fullEntries.filter(e => !e.appt.isSubstitute && !e.isSub);
                 const dow = date.getDay();
 
                 appointments.forEach(appt => {
@@ -222,7 +265,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                 layoutMap
             };
         });
-    }, [currentWeek, yearMin, yearMax, nationalHolidays, personalHolidays, scheduleMap, appointments, scheduledCounts, academicYearStart]);
+    }, [currentWeek, yearMin, yearMax, nationalHolidays, personalHolidays, scheduleMap, fullScheduleMap, appointments, scheduledCounts, academicYearStart]);
 
     // Week summary counts
     const weekSummary = useMemo(() => {
@@ -355,6 +398,45 @@ export const WeekByWeekView: React.FC<Props> = ({
         setQuickAction(null);
         onShowToast(`${t.canceled_date_toast} ${dateStr}`);
     };
+
+    const handleMoveDate = (appt: Appointment, fromDateStr: string, toDateStr: string) => {
+        const naturallyStandard = Logic.isStandardLessonDay(appt, fromDateStr, personalHolidays, academicYearStart, true);
+        let nextExcluded = [...(appt.excludedDates || [])];
+        let nextAdditional = [...(appt.additionalDates || [])];
+
+        if (naturallyStandard) {
+            if (!nextExcluded.includes(fromDateStr)) nextExcluded.push(fromDateStr);
+        } else {
+            nextAdditional = nextAdditional.filter(d => d !== fromDateStr);
+        }
+
+        const targetNaturallyStandard = Logic.isStandardLessonDay(appt, toDateStr, personalHolidays, academicYearStart, true);
+        if (targetNaturallyStandard) {
+            nextExcluded = nextExcluded.filter(d => d !== toDateStr);
+        } else if (!nextAdditional.includes(toDateStr)) {
+            nextAdditional.push(toDateStr);
+        }
+
+        onUpdateAppt({
+            ...appt,
+            excludedDates: nextExcluded.sort(),
+            additionalDates: nextAdditional.sort()
+        });
+        setQuickAction(null);
+        onShowToast(`${t.moved_lesson_toast} ${toDateStr}`);
+    };
+
+    const openSlotSuggestions = useMemo(() => {
+        if (!quickAction || quickAction.conflicts.length === 0 || quickAction.entry.isSub) return [];
+        return Logic.findNearestOpenDates(
+            quickAction.entry.appt,
+            quickAction.dateStr,
+            conflictPool,
+            personalHolidays,
+            academicYearStart,
+            3
+        );
+    }, [quickAction, conflictPool, personalHolidays, academicYearStart]);
 
     const formatWeekRange = () => {
         if (!currentWeek) return '';
@@ -790,8 +872,8 @@ export const WeekByWeekView: React.FC<Props> = ({
                         </div>
 
                         {quickAction.conflicts.length > 0 && !quickAction.entry.isSub && (
-                            <div className="mb-4 p-3 rounded-lg bg-[#D1335B]/10 border border-[#D1335B]/30 text-xs text-[#D1335B]">
-                                <div className="font-bold flex items-center gap-1.5 mb-1">
+                            <div className="mb-4 p-3 rounded-lg bg-[#D1335B]/10 border border-[#D1335B]/30 text-xs text-[#D1335B] space-y-2">
+                                <div className="font-bold flex items-center gap-1.5">
                                     <AlertTriangle size={14} /> {t.double_booked}
                                 </div>
                                 <div>
@@ -799,6 +881,31 @@ export const WeekByWeekView: React.FC<Props> = ({
                                     <strong>
                                         {quickAction.conflicts.map(c => `${c.title || t.new_lesson} (${Logic.formatTime(c.startHour, c.startMinute)})`).join(', ')}
                                     </strong>
+                                </div>
+                                <div className="pt-2 border-t border-[#D1335B]/20">
+                                    <div className="font-bold text-[#374355] flex items-center gap-1 mb-1.5">
+                                        <ArrowRightLeft size={12} className="text-[#03BD5B]" /> {t.move_to_open_date}
+                                    </div>
+                                    {openSlotSuggestions.length > 0 ? (
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {openSlotSuggestions.map(dateStr => {
+                                                const d = Logic.parseLocalDate(dateStr);
+                                                const dayLabel = (lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS)[d.getDay()];
+                                                return (
+                                                    <button
+                                                        key={dateStr}
+                                                        type="button"
+                                                        onClick={() => handleMoveDate(quickAction.entry.appt, quickAction.dateStr, dateStr)}
+                                                        className="px-2.5 py-1 rounded-md bg-white border border-[#03BD5B] text-[#028741] hover:bg-[#03BD5B] hover:text-white font-bold transition-colors"
+                                                    >
+                                                        {d.getMonth() + 1}/{d.getDate()} ({dayLabel})
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <div className="text-[#8393A7] italic">{t.no_open_dates}</div>
+                                    )}
                                 </div>
                             </div>
                         )}

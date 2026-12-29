@@ -39,7 +39,13 @@ import {
     Globe,
     CalendarPlus,
     Wand2,
-    CalendarRange
+    CalendarRange,
+    Search,
+    MapPin,
+    Tag,
+    RotateCcw,
+    Keyboard,
+    X
 } from 'lucide-react';
 import { initialData } from './data';
 
@@ -123,6 +129,8 @@ const Header = ({
     onRestore,
     onClear,
     onOpenSheets,
+    onJumpToConflict,
+    onOpenShortcuts,
     isSheetLinked,
     syncStatus,
     lang,
@@ -139,6 +147,8 @@ const Header = ({
     onRestore: (e: React.ChangeEvent<HTMLInputElement>) => void;
     onClear: () => void;
     onOpenSheets: () => void;
+    onJumpToConflict: () => void;
+    onOpenShortcuts: () => void;
     isSheetLinked: boolean;
     syncStatus: SyncStatus;
     lang: Language;
@@ -146,21 +156,21 @@ const Header = ({
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
     return (
-        <header className="bg-white border-b border-[#ADB9C9] px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm z-30 relative no-print">
-            <div className="flex items-center gap-3">
-                <div className="bg-[#0081D5] p-2 rounded-lg text-white"><Calendar size={22} /></div>
-                <div>
-                    <h1 className="text-lg lg:text-xl font-brand font-medium text-[#0081D5] leading-tight">Yearly Scheduler for Tutors</h1>
-                    <p className="text-xs text-[#53657D]">{Logic.formatAcademicYearHeader(activeYear, lang)}</p>
+        <header className="bg-white border-b border-[#ADB9C9] px-3 sm:px-4 lg:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3 shadow-sm z-30 relative no-print">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div className="bg-[#0081D5] p-1.5 sm:p-2 rounded-lg text-white flex-shrink-0"><Calendar size={20} /></div>
+                <div className="min-w-0">
+                    <h1 className="text-sm sm:text-lg lg:text-xl font-brand font-medium text-[#0081D5] leading-tight truncate">Yearly Scheduler for Tutors</h1>
+                    <p className="text-[11px] sm:text-xs text-[#53657D] truncate">{Logic.formatAcademicYearHeader(activeYear, lang)}</p>
                 </div>
 
                 {/* Academic Year Switcher */}
-                <div className="flex items-center gap-1.5 ml-2 pl-3 border-l border-[#ADB9C9]">
+                <div className="flex items-center gap-1 sm:gap-1.5 ml-1 sm:ml-2 pl-2 sm:pl-3 border-l border-[#ADB9C9] flex-shrink-0">
                     <select
                         value={activeYear}
                         onChange={(e) => onSelectYear(Number(e.target.value))}
                         aria-label={t.acad_year}
-                        className="bg-[#EBEFF3] border border-[#ADB9C9] rounded-lg px-2.5 py-1.5 text-sm font-bold text-[#374355] hover:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5] outline-none cursor-pointer"
+                        className="bg-[#EBEFF3] border border-[#ADB9C9] rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-bold text-[#374355] hover:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5] outline-none cursor-pointer"
                     >
                         {availableYears.map(y => (
                             <option key={y} value={y}>
@@ -171,7 +181,7 @@ const Header = ({
                     <button
                         onClick={onOpenRollover}
                         title={t.prepare_next_year}
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 transition-colors whitespace-nowrap"
+                        className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 transition-colors whitespace-nowrap"
                     >
                         <CalendarPlus size={15} />
                         <span className="hidden xl:inline">{t.prepare_next_year}</span>
@@ -179,11 +189,16 @@ const Header = ({
                 </div>
             </div>
 
-            <div className="flex items-center gap-2 lg:gap-3 flex-wrap">
+            <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3 flex-wrap w-full sm:w-auto justify-between sm:justify-end">
                 {hasConflict && (
-                    <div className="flex items-center gap-1.5 bg-[#D1335B]/10 text-[#D1335B] border border-[#D1335B]/20 px-3 py-1.5 rounded-lg text-xs font-bold animate-pulse">
-                        <AlertTriangle size={15} /> {t.conflicts}
-                    </div>
+                    <button
+                        type="button"
+                        onClick={onJumpToConflict}
+                        title={t.conflicts_found_hint}
+                        className="flex items-center gap-1.5 bg-[#D1335B]/10 hover:bg-[#D1335B]/20 text-[#D1335B] border border-[#D1335B]/30 px-2.5 py-1.5 rounded-lg text-xs font-bold animate-pulse transition-colors"
+                    >
+                        <AlertTriangle size={14} /> {t.conflicts}
+                    </button>
                 )}
 
                 <div className="bg-[#EBEFF3] p-1 rounded-lg flex">
@@ -232,11 +247,15 @@ const Header = ({
                     )}
                 </button>
 
-                <button onClick={() => setLang(lang === 'en' ? 'ja' : 'en')} className="p-2 text-[#0081D5] hover:bg-[#0081D5]/10 rounded-lg flex items-center gap-1 font-bold text-sm">
-                    <Globe size={17} /> {lang === 'en' ? 'EN' : 'JP'}
+                <button onClick={onOpenShortcuts} title={t.shortcuts_title} className="hidden md:flex p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg items-center">
+                    <Keyboard size={17} />
                 </button>
 
-                <button onClick={() => setCurrentView('Reports')} className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm shadow-sm hover:bg-gray-50 ${currentView === 'Reports' ? 'bg-[#374355] text-white hover:bg-[#3D4D65]' : 'bg-white text-[#374355] border border-[#ADB9C9]'}`}>
+                <button onClick={() => setLang(lang === 'en' ? 'ja' : 'en')} className="p-1.5 sm:p-2 text-[#0081D5] hover:bg-[#0081D5]/10 rounded-lg flex items-center gap-1 font-bold text-xs sm:text-sm">
+                    <Globe size={16} /> {lang === 'en' ? 'EN' : 'JP'}
+                </button>
+
+                <button onClick={() => setCurrentView('Reports')} className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm shadow-sm hover:bg-gray-50 ${currentView === 'Reports' ? 'bg-[#374355] text-white hover:bg-[#3D4D65]' : 'bg-white text-[#374355] border border-[#ADB9C9]'}`}>
                     <FileSpreadsheet size={14} /> {t.reports}
                 </button>
             </div>
@@ -262,6 +281,10 @@ export default function App() {
     const [wizardTargetAppt, setWizardTargetAppt] = useState<Appointment | null>(null);
     const [plannerMode, setPlannerMode] = useState<'template' | 'weekByWeek'>('template');
     const [selectedWeekIndex, setSelectedWeekIndex] = useState(0);
+    const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+    const [weeklySearch, setWeeklySearch] = useState('');
+    const [weeklyLocationFilter, setWeeklyLocationFilter] = useState<string>('all');
+    const [weeklyTagFilter, setWeeklyTagFilter] = useState<string>('all');
     const [clearHolidays, setClearHolidays] = useState(false);
     const [lang, setLang] = useState<Language>('en');
     const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -548,6 +571,9 @@ export default function App() {
     const personalHolidays = activeYearData.personalHolidays;
 
     useEffect(() => {
+        setWeeklySearch('');
+        setWeeklyLocationFilter('all');
+        setWeeklyTagFilter('all');
         const weeks = Logic.getAcademicYearWeeks(activeYear);
         const todayStr = Logic.formatDateStr(new Date());
         const yearMin = `${activeYear}-04-01`;
@@ -632,6 +658,49 @@ export default function App() {
         });
         return Array.from(set).sort((a, b) => a.localeCompare(b));
     }, [appointments]);
+
+    const weeklyLocations = useMemo(() => {
+        const set = new Set<string>();
+        let hasEmpty = false;
+        appointments.forEach(a => {
+            const loc = (a.location || '').trim();
+            if (loc) set.add(loc);
+            else hasEmpty = true;
+        });
+        return { values: Array.from(set).sort((a, b) => a.localeCompare(b)), hasEmpty };
+    }, [appointments]);
+
+    const hasWeeklyFilter = weeklySearch.trim() !== '' || weeklyLocationFilter !== 'all' || weeklyTagFilter !== 'all';
+
+    const filteredWeeklyAppointments = useMemo(() => {
+        if (!hasWeeklyFilter) return appointments;
+        const q = weeklySearch.trim().toLowerCase();
+        return appointments.filter(appt => {
+            if (weeklyLocationFilter === '__none__') {
+                if ((appt.location || '').trim() !== '') return false;
+            } else if (weeklyLocationFilter !== 'all') {
+                if ((appt.location || '').trim() !== weeklyLocationFilter) return false;
+            }
+
+            if (weeklyTagFilter === '__none__') {
+                if ((appt.tags || []).length > 0) return false;
+            } else if (weeklyTagFilter !== 'all') {
+                if (!(appt.tags || []).some(tg => tg.trim().toLowerCase() === weeklyTagFilter.toLowerCase())) return false;
+            }
+
+            if (q) {
+                const haystack = [
+                    appt.title || '',
+                    appt.location || '',
+                    ...(appt.tags || []),
+                    ...(appt.roster || []),
+                    ...(appt.textbooks || [])
+                ].join(' ').toLowerCase();
+                if (!haystack.includes(q)) return false;
+            }
+            return true;
+        });
+    }, [appointments, hasWeeklyFilter, weeklySearch, weeklyLocationFilter, weeklyTagFilter]);
 
     const handleSave = (appt: Appointment) => {
         const cleanAppt = Logic.sanitizeAppointment(appt);
@@ -828,21 +897,114 @@ export default function App() {
     const dayLayouts = useMemo(() => {
         const layouts: DayLayoutMap[] = Array(7).fill(null).map(() => new Map());
         CONSTANTS.DAYS.forEach((_, dayIndex) => {
-            const dayAppts = appointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex));
+            const dayAppts = filteredWeeklyAppointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex));
             layouts[dayIndex] = Logic.calculateLayout(dayAppts);
         });
         return layouts;
-    }, [appointments]);
+    }, [filteredWeeklyAppointments]);
 
     const hasConflict = useMemo(() => {
-        return dayLayouts.some(layout => {
+        return CONSTANTS.DAYS.some((_, dayIndex) => {
+            const dayAppts = appointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex));
+            const layout = Logic.calculateLayout(dayAppts);
             return Array.from(layout.entries()).some(([id, val]) => {
                 if (val.total <= 1) return false;
                 const appt = appointments.find(a => a.id === id);
                 return Boolean(appt && !appt.isSubstitute);
             });
         });
-    }, [dayLayouts, appointments]);
+    }, [appointments]);
+
+    const handleJumpToFirstConflict = () => {
+        const weeks = Logic.getAcademicYearWeeks(activeYear);
+        const scheduleMap = Logic.buildScheduleMapByDate(appointments, personalHolidays, activeYear);
+        let firstConflictDate: string | null = null;
+        Array.from(scheduleMap.keys()).sort().some(dateStr => {
+            const entries = scheduleMap.get(dateStr) || [];
+            if (entries.length >= 2 && Logic.getDateConflictPairs(entries).size > 0) {
+                firstConflictDate = dateStr;
+                return true;
+            }
+            return false;
+        });
+        if (firstConflictDate) {
+            setSelectedWeekIndex(Logic.getWeekIndexForDate(firstConflictDate, weeks));
+        }
+        setPlannerMode('weekByWeek');
+        setCurrentView('Planner');
+    };
+
+    // Global keyboard shortcuts (disabled when typing in form fields)
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            const target = e.target as HTMLElement | null;
+            const tag = target?.tagName;
+            const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable;
+
+            if (e.key === 'Escape') {
+                if (isShortcutsOpen) setIsShortcutsOpen(false);
+                else if (isModalOpen) setIsModalOpen(false);
+                else if (isWizardOpen) { setIsWizardOpen(false); setWizardTargetAppt(null); }
+                else if (isSheetsModalOpen) setIsSheetsModalOpen(false);
+                else if (isRolloverModalOpen) setIsRolloverModalOpen(false);
+                else if (isClearModalOpen) setIsClearModalOpen(false);
+                return;
+            }
+
+            if (isTyping) return;
+            if (printingAppts) return;
+
+            const anyModalOpen = isModalOpen || isWizardOpen || isSheetsModalOpen || isRolloverModalOpen || isClearModalOpen || isShortcutsOpen;
+
+            if (e.key === '?') {
+                e.preventDefault();
+                setIsShortcutsOpen(v => !v);
+                return;
+            }
+
+            if (anyModalOpen) return;
+
+            if (e.key === '1') {
+                setCurrentView('Planner');
+            } else if (e.key === '2') {
+                setCurrentView('Calendar');
+            } else if (e.key === '3') {
+                setCurrentView('Reports');
+            } else if (e.key === 'w' || e.key === 'W') {
+                openWizard(null);
+            } else if (e.key === 't' || e.key === 'T') {
+                const weeks = Logic.getAcademicYearWeeks(activeYear);
+                const todayStr = Logic.formatDateStr(new Date());
+                if (todayStr >= `${activeYear}-04-01` && todayStr <= `${activeYear + 1}-03-31`) {
+                    setSelectedWeekIndex(Logic.getWeekIndexForDate(todayStr, weeks));
+                    setPlannerMode('weekByWeek');
+                    setCurrentView('Planner');
+                }
+            } else if (currentView === 'Planner' && plannerMode === 'weekByWeek') {
+                const weeks = Logic.getAcademicYearWeeks(activeYear);
+                if (e.key === 'ArrowLeft') {
+                    setSelectedWeekIndex(i => Math.max(0, i - 1));
+                } else if (e.key === 'ArrowRight') {
+                    setSelectedWeekIndex(i => Math.min(weeks.length - 1, i + 1));
+                }
+            }
+        };
+
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [
+        activeYear,
+        currentView,
+        plannerMode,
+        printingAppts,
+        isModalOpen,
+        isWizardOpen,
+        isSheetsModalOpen,
+        isRolloverModalOpen,
+        isClearModalOpen,
+        isShortcutsOpen
+    ]);
 
     const handleBackup = () => {
         const data = {
@@ -954,6 +1116,8 @@ export default function App() {
                 onRestore={handleRestore}
                 onClear={() => setIsClearModalOpen(true)}
                 onOpenSheets={() => setIsSheetsModalOpen(true)}
+                onJumpToConflict={handleJumpToFirstConflict}
+                onOpenShortcuts={() => setIsShortcutsOpen(true)}
                 isSheetLinked={Boolean(linkedSheet)}
                 syncStatus={syncStatus}
                 lang={lang}
@@ -969,33 +1133,103 @@ export default function App() {
 
             {currentView === 'Planner' && (
                 <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-                    {/* Planner Mode Toolbar */}
-                    <div className="bg-white border-b border-[#ADB9C9] px-4 py-2 flex flex-wrap items-center justify-between gap-2 flex-shrink-0 no-print">
-                        <div className="flex items-center bg-[#EBEFF3] p-0.5 rounded-lg border border-[#ADB9C9]/60">
-                            <button
-                                onClick={() => setPlannerMode('template')}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${plannerMode === 'template' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
-                            >
-                                <LayoutGrid size={14} /> {t.template_view}
-                            </button>
-                            <button
-                                onClick={() => setPlannerMode('weekByWeek')}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${plannerMode === 'weekByWeek' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
-                            >
-                                <CalendarRange size={14} /> {t.week_by_week}
-                            </button>
+                    {/* Planner Mode & Filter Toolbar */}
+                    <div className="bg-white border-b border-[#ADB9C9] px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 flex-shrink-0 no-print">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center bg-[#EBEFF3] p-0.5 rounded-lg border border-[#ADB9C9]/60">
+                                <button
+                                    onClick={() => setPlannerMode('template')}
+                                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${plannerMode === 'template' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                >
+                                    <LayoutGrid size={14} /> {t.template_view}
+                                </button>
+                                <button
+                                    onClick={() => setPlannerMode('weekByWeek')}
+                                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${plannerMode === 'weekByWeek' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                >
+                                    <CalendarRange size={14} /> {t.week_by_week}
+                                </button>
+                            </div>
+
+                            {appointments.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <div className="relative">
+                                        <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8393A7]" />
+                                        <input
+                                            type="text"
+                                            value={weeklySearch}
+                                            onChange={(e) => setWeeklySearch(e.target.value)}
+                                            placeholder={t.search_classes_short}
+                                            className="pl-7 pr-2.5 py-1 text-xs border border-[#ADB9C9] rounded-lg bg-[#EBEFF3]/40 focus:bg-white focus:ring-2 focus:ring-[#0081D5] outline-none w-40 sm:w-48 text-[#374355]"
+                                        />
+                                    </div>
+
+                                    <div className="relative flex items-center">
+                                        <MapPin size={12} className="absolute left-2 text-[#8393A7] pointer-events-none" />
+                                        <select
+                                            value={weeklyLocationFilter}
+                                            onChange={(e) => setWeeklyLocationFilter(e.target.value)}
+                                            aria-label={t.all_locations}
+                                            className={`pl-6 pr-2 py-1 text-xs font-bold border rounded-lg outline-none cursor-pointer ${weeklyLocationFilter !== 'all' ? 'bg-[#0081D5]/10 border-[#0081D5] text-[#0081D5]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
+                                        >
+                                            <option value="all">{t.all_locations}</option>
+                                            {weeklyLocations.values.map(loc => (
+                                                <option key={loc} value={loc}>{loc}</option>
+                                            ))}
+                                            {weeklyLocations.hasEmpty && (
+                                                <option value="__none__">{t.no_location}</option>
+                                            )}
+                                        </select>
+                                    </div>
+
+                                    <div className="relative flex items-center">
+                                        <Tag size={12} className="absolute left-2 text-[#A939B9] pointer-events-none" />
+                                        <select
+                                            value={weeklyTagFilter}
+                                            onChange={(e) => setWeeklyTagFilter(e.target.value)}
+                                            aria-label={t.all_tags}
+                                            className={`pl-6 pr-2 py-1 text-xs font-bold border rounded-lg outline-none cursor-pointer ${weeklyTagFilter !== 'all' ? 'bg-[#A939B9]/10 border-[#A939B9] text-[#A939B9]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
+                                        >
+                                            <option value="all">{t.all_tags}</option>
+                                            {allTags.map(tag => (
+                                                <option key={tag} value={tag}>{tag}</option>
+                                            ))}
+                                            <option value="__none__">{t.no_tag}</option>
+                                        </select>
+                                    </div>
+
+                                    {hasWeeklyFilter && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setWeeklySearch('');
+                                                setWeeklyLocationFilter('all');
+                                                setWeeklyTagFilter('all');
+                                            }}
+                                            className="text-xs font-bold text-[#D1335B] hover:underline flex items-center gap-1 px-1"
+                                        >
+                                            <RotateCcw size={11} /> {t.clear_btn}
+                                        </button>
+                                    )}
+                                    {hasWeeklyFilter && (
+                                        <span className="text-[11px] text-[#53657D] font-medium">
+                                            {filteredWeeklyAppointments.length}/{appointments.length}
+                                        </span>
+                                    )}
+                                </div>
+                            )}
                         </div>
 
                         <button
                             onClick={() => openWizard(null)}
-                            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#0081D5] text-white hover:bg-[#0081D5]/90 shadow-sm transition-colors"
+                            className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#0081D5] text-white hover:bg-[#0081D5]/90 shadow-sm transition-colors whitespace-nowrap"
                         >
                             <Wand2 size={14} /> {t.scheduling_wizard}
                         </button>
                     </div>
 
                     {plannerMode === 'template' ? (
-                        <div className="flex-1 overflow-y-auto relative" ref={calendarRef}>
+                        <div className="flex-1 overflow-auto relative" ref={calendarRef}>
                             {appointments.length === 0 && (
                                 <div className="mx-4 mt-4 mb-1 bg-white border border-[#ADB9C9] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
                                     <div>
@@ -1037,7 +1271,7 @@ export default function App() {
                                         key={day}
                                         day={lang === 'ja' ? CONSTANTS.DAYS_JP[dayIndex] : day}
                                         dayIndex={dayIndex}
-                                        appointments={appointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex))}
+                                        appointments={filteredWeeklyAppointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex))}
                                         dayLayout={dayLayouts[dayIndex]}
                                         onDragDrop={handleDragDrop}
                                         onSlotClick={handleSlotClick}
@@ -1050,7 +1284,8 @@ export default function App() {
                         </div>
                     ) : (
                         <WeekByWeekView
-                            appointments={appointments}
+                            appointments={filteredWeeklyAppointments}
+                            allAppointments={appointments}
                             personalHolidays={personalHolidays}
                             academicYearStart={activeYear}
                             weekIndex={selectedWeekIndex}
@@ -1184,6 +1419,42 @@ export default function App() {
                         <div className="flex gap-2">
                             <button onClick={() => setIsClearModalOpen(false)} className="flex-1 px-4 py-2 border border-[#ADB9C9] rounded-lg text-[#53657D] font-bold hover:bg-[#EBEFF3]">{t.cancel_btn}</button>
                             <button onClick={handleClearData} className="flex-1 px-4 py-2 bg-[#D1335B] text-white rounded-lg font-bold hover:bg-[#D1335B]/90">{t.clear_data}</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {isShortcutsOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 modal-enter">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-5 border border-[#ADB9C9]">
+                        <div className="flex justify-between items-center mb-4">
+                            <h2 className="text-base font-bold text-[#374355] flex items-center gap-2">
+                                <Keyboard size={18} className="text-[#0081D5]" /> {t.shortcuts_title}
+                            </h2>
+                            <button onClick={() => setIsShortcutsOpen(false)} className="text-gray-400 hover:text-gray-600">
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <div className="space-y-2.5 text-xs text-[#374355]">
+                            {[
+                                { keys: ['1', '2', '3'], label: t.shortcut_views },
+                                { keys: ['W'], label: t.shortcut_wizard },
+                                { keys: ['T'], label: t.shortcut_today },
+                                { keys: ['←', '→'], label: t.shortcut_weeks },
+                                { keys: ['?'], label: t.shortcut_help },
+                                { keys: ['Esc'], label: t.shortcut_close }
+                            ].map((item, idx) => (
+                                <div key={idx} className="flex items-center justify-between gap-3 py-1.5 border-b border-[#EBEFF3] last:border-b-0">
+                                    <span className="font-medium text-[#53657D]">{item.label}</span>
+                                    <div className="flex items-center gap-1 flex-shrink-0">
+                                        {item.keys.map(k => (
+                                            <kbd key={k} className="px-2 py-0.5 rounded bg-[#EBEFF3] border border-[#ADB9C9] text-[11px] font-mono font-bold text-[#374355]">
+                                                {k}
+                                            </kbd>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))}
                         </div>
                     </div>
                 </div>

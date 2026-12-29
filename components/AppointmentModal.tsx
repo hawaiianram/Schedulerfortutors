@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Appointment, PersonalHolidays, Language } from '../types';
 import { Logic } from '../utils/helpers';
 import { CONSTANTS } from '../constants';
-import { X, Plus, Calculator, Trash2, Palmtree, Download, Share2, Printer, Check, FileText, Book, Settings, RotateCcw, Wand2, Tag } from 'lucide-react';
+import { X, Plus, Calculator, Trash2, Palmtree, Download, Share2, Printer, Check, FileText, Book, Settings, RotateCcw, Wand2, Tag, Palette } from 'lucide-react';
 
 interface Props {
     appt: Appointment;
@@ -41,6 +41,7 @@ export const AppointmentModal: React.FC<Props> = ({
     const [copySuccess, setCopySuccess] = useState(false);
     const [showAdvancedFreq, setShowAdvancedFreq] = useState(!!appt.dayFrequencies && Object.keys(appt.dayFrequencies).length > 0);
     const [privacyMode, setPrivacyMode] = useState(false);
+    const [exportNotice, setExportNotice] = useState<string | null>(null);
 
     // Template Editor State
     const [isTemplateEditorOpen, setIsTemplateEditorOpen] = useState(false);
@@ -67,7 +68,11 @@ export const AppointmentModal: React.FC<Props> = ({
     };
 
     const handleDownloadICal = () => {
-        Logic.generateICal([formData], personalHolidays, academicYearStart, privacyMode);
+        const res = Logic.generateICal([formData], personalHolidays, academicYearStart, privacyMode);
+        if (!res) {
+            setExportNotice(t.export_empty_error);
+            setTimeout(() => setExportNotice(null), 3000);
+        }
     };
 
     const handleExportCSV = () => {
@@ -75,7 +80,11 @@ export const AppointmentModal: React.FC<Props> = ({
     };
 
     const handleExportPDF = () => {
-        Logic.generatePDF(formData, personalHolidays, academicYearStart);
+        const res = Logic.generatePDF(formData, personalHolidays, academicYearStart);
+        if (!res) {
+            setExportNotice(t.export_empty_error);
+            setTimeout(() => setExportNotice(null), 3000);
+        }
     };
 
     const addStudent = () => {
@@ -340,6 +349,38 @@ export const AppointmentModal: React.FC<Props> = ({
                         )}
                     </div>
 
+                    {/* Class Color */}
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-[#8393A7] flex items-center gap-1">
+                            <Palette size={12} /> {t.class_color}
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setFormData({ ...formData, color: undefined })}
+                                className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${!formData.color ? 'bg-[#374355] text-white border-[#374355]' : 'bg-white text-[#53657D] border-[#ADB9C9] hover:bg-[#EBEFF3]'}`}
+                            >
+                                {t.auto_color}
+                            </button>
+                            {CONSTANTS.COLORS.map(c => {
+                                const selected = formData.color === c.name;
+                                return (
+                                    <button
+                                        key={c.name}
+                                        type="button"
+                                        onClick={() => setFormData({ ...formData, color: c.name })}
+                                        title={c.name}
+                                        aria-label={c.name}
+                                        className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform ${selected ? 'ring-2 ring-offset-2 ring-[#374355] scale-110' : 'hover:scale-105 opacity-85 hover:opacity-100'}`}
+                                        style={{ backgroundColor: c.hex }}
+                                    >
+                                        {selected && <Check size={14} className="text-white" strokeWidth={3} />}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
                     {/* Frequency Options */}
                     <div>
                         <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.global_freq}</label>
@@ -447,13 +488,18 @@ export const AppointmentModal: React.FC<Props> = ({
                             <button onClick={() => onPrint(formData)} className="col-span-2 flex items-center justify-center gap-2 bg-[#EBEFF3] hover:bg-[#C9D3DF] p-2 rounded text-xs font-bold text-[#374355]">
                                 <Printer size={14} /> {t.print_view}
                             </button>
-                            <div className="col-span-2 flex items-center justify-center gap-2 mt-1 p-2 bg-gray-50 border border-[#ADB9C9] rounded border-dashed">
+                            <div className="col-span-2 flex items-center justify-center gap-2 mt-1 p-2 bg-gray-50 border border-[#ADB9C9] rounded border-dashed flex-wrap">
                                 <input type="checkbox" id="privacy" checked={privacyMode} onChange={e => setPrivacyMode(e.target.checked)} className="cursor-pointer" />
                                 <label htmlFor="privacy" className="text-xs text-[#53657D] cursor-pointer select-none">{t.hide_student_names}</label>
                                 <button onClick={handleDownloadICal} className="ml-2 text-xs font-bold text-[#0081D5] hover:underline flex items-center gap-1">
                                     <Download size={12} /> {t.dl_ical_short}
                                 </button>
                             </div>
+                            {exportNotice && (
+                                <div className="col-span-2 text-xs font-bold text-[#D1335B] bg-[#D1335B]/10 border border-[#D1335B]/25 rounded p-2 text-center">
+                                    {exportNotice}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

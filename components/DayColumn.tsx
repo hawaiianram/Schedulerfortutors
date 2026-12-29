@@ -82,7 +82,7 @@ export const DayColumn: React.FC<DayColumnProps> = ({
                     const top = (minutesFromStart / 60) * CONSTANTS.PIXELS_PER_HOUR;
                     const height = Math.max(24, (appt.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
 
-                    const colorStyles = CONSTANTS.COLORS[index % CONSTANTS.COLORS.length];
+                    const colorStyles = Logic.getApptColor(appt);
 
                     const layout = dayLayout.get(appt.id) || { col: 0, total: 1 };
                     const width = 100 / layout.total;

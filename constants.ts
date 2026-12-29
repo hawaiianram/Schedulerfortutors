@@ -296,7 +296,23 @@ export const CONSTANTS = {
             all_tags: "All Tags",
             no_tag: "No Tag",
             sort_tag: "Tag (A–Z)",
-            suggested_tags_label: "Quick add:"
+            suggested_tags_label: "Quick add:",
+            // Colors, Conflict Resolution, Exports & Shortcuts
+            class_color: "Class Color",
+            auto_color: "Auto",
+            move_to_open_date: "Move this date to an open slot",
+            no_open_dates: "No open dates found on preferred day(s) nearby.",
+            moved_lesson_toast: "Moved lesson to",
+            download_pdf: "Download PDF",
+            export_empty_error: "No scheduled lesson dates to export.",
+            shortcuts_title: "Keyboard Shortcuts",
+            shortcut_views: "Switch Weekly / Yearly / Reports",
+            shortcut_wizard: "Open Scheduling Wizard",
+            shortcut_today: "Jump to current week",
+            shortcut_weeks: "Previous / next week",
+            shortcut_help: "Toggle shortcuts help",
+            shortcut_close: "Close active modal",
+            conflicts_found_hint: "Click to jump to the first conflict week"
         },
         ja: {
             weekly: "週間", yearly: "年間", reports: "レポート", conflicts: "重複あり",
@@ -578,7 +594,23 @@ export const CONSTANTS = {
             all_tags: "すべてのタグ",
             no_tag: "タグなし",
             sort_tag: "タグ順 (A–Z)",
-            suggested_tags_label: "候補:"
+            suggested_tags_label: "候補:",
+            // Colors, Conflict Resolution, Exports & Shortcuts
+            class_color: "クラスカラー",
+            auto_color: "自動",
+            move_to_open_date: "この日のレッスンを空き枠へ移動",
+            no_open_dates: "希望曜日に近い空き枠が見つかりませんでした。",
+            moved_lesson_toast: "レッスン日を移動しました:",
+            download_pdf: "PDF保存",
+            export_empty_error: "出力できるレッスン日程がありません。",
+            shortcuts_title: "キーボードショートカット",
+            shortcut_views: "週間 / 年間 / レポートを切替",
+            shortcut_wizard: "スケジュール作成ウィザードを開く",
+            shortcut_today: "今週へジャンプ",
+            shortcut_weeks: "前の週 / 次の週",
+            shortcut_help: "ショートカット一覧を表示",
+            shortcut_close: "モーダルを閉じる",
+            conflicts_found_hint: "クリックで最初の重複週へ移動"
         }
     }
 };
