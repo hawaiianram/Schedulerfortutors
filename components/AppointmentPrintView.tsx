@@ -31,6 +31,7 @@ export const AppointmentPrintView: React.FC<Props> = ({
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
     const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
+    const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
     const yearLabel = Logic.formatAcademicYear(academicYearStart);
     const nationalHolidays = useMemo(
@@ -204,10 +205,18 @@ export const AppointmentPrintView: React.FC<Props> = ({
                 </div>
                 <div className="flex items-center gap-2">
                     <button
-                        onClick={() => Logic.generateGroupPDF(appts, personalHolidays, academicYearStart)}
-                        className="bg-white border border-[#0081D5] text-[#0081D5] px-3.5 py-2 rounded font-bold flex items-center gap-1.5 text-xs sm:text-sm hover:bg-[#0081D5]/10"
+                        disabled={isGeneratingPdf}
+                        onClick={async () => {
+                            setIsGeneratingPdf(true);
+                            try {
+                                await Logic.generateGroupPDF(appts, personalHolidays, academicYearStart);
+                            } finally {
+                                setIsGeneratingPdf(false);
+                            }
+                        }}
+                        className="bg-white border border-[#0081D5] text-[#0081D5] px-3.5 py-2 rounded font-bold flex items-center gap-1.5 text-xs sm:text-sm hover:bg-[#0081D5]/10 disabled:opacity-60"
                     >
-                        <Download size={15} /> {t.download_pdf}
+                        <Download size={15} /> {isGeneratingPdf ? '...' : t.download_pdf}
                     </button>
                     <button onClick={() => window.print()} className="bg-[#0081D5] text-white px-3.5 py-2 rounded font-bold flex items-center gap-1.5 text-xs sm:text-sm hover:bg-[#0081D5]/90">
                         <Printer size={15} /> {t.print_now}

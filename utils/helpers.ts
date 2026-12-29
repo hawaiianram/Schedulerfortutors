@@ -10,7 +10,6 @@ import {
     AutoScheduleResult,
     WeekInfo
 } from '../types';
-import { jsPDF } from "jspdf";
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
@@ -757,16 +756,17 @@ export const Logic = {
             .replace(/.*\{{fee\}}.*\n?/g, '');
     },
 
-    generatePDF: (appt: Appointment, personalHolidays: PersonalHolidays, academicYearStart: number) => {
+    generatePDF: async (appt: Appointment, personalHolidays: PersonalHolidays, academicYearStart: number) => {
         return Logic.generateGroupPDF([appt], personalHolidays, academicYearStart);
     },
 
-    generateGroupPDF: (
+    generateGroupPDF: async (
         appts: Appointment[],
         personalHolidays: PersonalHolidays,
         academicYearStart: number
-    ): { pageCount: number; filename: string } | null => {
+    ): Promise<{ pageCount: number; filename: string } | null> => {
         if (!appts || appts.length === 0) return null;
+        const { jsPDF } = await import('jspdf');
 
         const yearLabel = Logic.formatAcademicYear(academicYearStart);
         const schedule = Logic.getCombinedSchedule(appts, personalHolidays, academicYearStart);

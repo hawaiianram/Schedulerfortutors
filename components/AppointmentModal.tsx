@@ -62,7 +62,25 @@ export const AppointmentModal: React.FC<Props> = ({
 
     const handleCopy = () => {
         const text = Logic.generateBilingualLineText(formData, personalHolidays, academicYearStart, messageTemplate);
-        navigator.clipboard.writeText(text);
+        const fallbackCopy = () => {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            } catch {
+                // Ignore if blocked by browser policy
+            }
+        };
+        if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(text).catch(fallbackCopy);
+        } else {
+            fallbackCopy();
+        }
         setCopySuccess(true);
         setTimeout(() => setCopySuccess(false), 2000);
     };
@@ -79,9 +97,14 @@ export const AppointmentModal: React.FC<Props> = ({
         Logic.generateAppointmentCSV(formData, personalHolidays, academicYearStart);
     };
 
-    const handleExportPDF = () => {
-        const res = Logic.generatePDF(formData, personalHolidays, academicYearStart);
-        if (!res) {
+    const handleExportPDF = async () => {
+        try {
+            const res = await Logic.generatePDF(formData, personalHolidays, academicYearStart);
+            if (!res) {
+                setExportNotice(t.export_empty_error);
+                setTimeout(() => setExportNotice(null), 3000);
+            }
+        } catch {
             setExportNotice(t.export_empty_error);
             setTimeout(() => setExportNotice(null), 3000);
         }

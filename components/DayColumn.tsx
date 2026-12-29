@@ -16,7 +16,7 @@ interface DayColumnProps {
     lang: Language;
 }
 
-export const DayColumn: React.FC<DayColumnProps> = ({
+export const DayColumn: React.FC<DayColumnProps> = React.memo(({
     day, dayIndex, appointments, dayLayout, onDragDrop, onSlotClick, onEditAppt, appointmentStats, lang
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
@@ -166,4 +166,4 @@ export const DayColumn: React.FC<DayColumnProps> = ({
             </div>
         </div>
     );
-};
+});

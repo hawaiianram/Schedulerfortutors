@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense, lazy } from 'react';
 import {
     Appointment,
     PersonalHolidays,
-    DayLayoutMap,
     Language,
     SchedulerStore,
     AcademicYearData
@@ -10,15 +9,8 @@ import {
 import { CONSTANTS } from './constants';
 import { Logic } from './utils/helpers';
 import { DayColumn } from './components/DayColumn';
-import { AppointmentModal } from './components/AppointmentModal';
-import { YearlyView } from './components/YearlyView';
-import { ReportsView } from './components/ReportsView';
-import { AppointmentPrintView } from './components/AppointmentPrintView';
-import { RolloverModal } from './components/RolloverModal';
-import { WeekByWeekView } from './components/WeekByWeekView';
-import { SchedulingWizardModal } from './components/SchedulingWizardModal';
+import type { LinkedSheetInfo, SyncStatus } from './components/GoogleSheetsModal';
 import { User } from 'firebase/auth';
-import { GoogleSheetsModal, LinkedSheetInfo, SyncStatus } from './components/GoogleSheetsModal';
 import { initGoogleAuth, clearAccessToken } from './utils/googleAuth';
 import {
     computeSyncFingerprint,
@@ -45,19 +37,62 @@ import {
     Tag,
     RotateCcw,
     Keyboard,
-    X
+    X,
+    Loader2
 } from 'lucide-react';
 import { initialData } from './data';
+
+// Lazy-load secondary views & modals so the initial Planner view loads rapidly
+const AppointmentModal = lazy(() => import('./components/AppointmentModal').then(m => ({ default: m.AppointmentModal })));
+const YearlyView = lazy(() => import('./components/YearlyView').then(m => ({ default: m.YearlyView })));
+const ReportsView = lazy(() => import('./components/ReportsView').then(m => ({ default: m.ReportsView })));
+const AppointmentPrintView = lazy(() => import('./components/AppointmentPrintView').then(m => ({ default: m.AppointmentPrintView })));
+const RolloverModal = lazy(() => import('./components/RolloverModal').then(m => ({ default: m.RolloverModal })));
+const WeekByWeekView = lazy(() => import('./components/WeekByWeekView').then(m => ({ default: m.WeekByWeekView })));
+const SchedulingWizardModal = lazy(() => import('./components/SchedulingWizardModal').then(m => ({ default: m.SchedulingWizardModal })));
+const GoogleSheetsModal = lazy(() => import('./components/GoogleSheetsModal').then(m => ({ default: m.GoogleSheetsModal })));
 
 const STORAGE_KEY_V4 = 'efl_scheduler_years_v4';
 const TEMPLATE_KEY = 'efl_msg_template';
 const SHEET_LINK_KEY = 'efl_gsheet_link_v1';
+const LANG_KEY = 'efl_lang_v1';
+
+// Safe storage wrappers prevent crashes in restricted iframes or private browsing
+const safeStorageGet = (key: string): string | null => {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+};
+
+const safeStorageSet = (key: string, value: string): void => {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        // Ignore quota / privacy sandbox errors gracefully
+    }
+};
+
+const safeStorageRemove = (key: string): void => {
+    try {
+        localStorage.removeItem(key);
+    } catch {
+        // Ignore privacy sandbox errors gracefully
+    }
+};
+
+const ViewFallback = () => (
+    <div className="flex-1 flex items-center justify-center py-16 text-[#53657D]">
+        <Loader2 size={24} className="animate-spin text-[#0081D5]" />
+    </div>
+);
 
 type ViewState = 'Planner' | 'Calendar' | 'Reports';
 
 const loadInitialStore = (): SchedulerStore => {
     try {
-        const savedV4 = localStorage.getItem(STORAGE_KEY_V4);
+        const savedV4 = safeStorageGet(STORAGE_KEY_V4);
         if (savedV4) {
             const parsed = JSON.parse(savedV4) as SchedulerStore;
             if (parsed && parsed.years && typeof parsed.years === 'object') {
@@ -91,8 +126,8 @@ const loadInitialStore = (): SchedulerStore => {
     let appts2026: Appointment[] = [];
     let holidays2026: PersonalHolidays = {};
     try {
-        const savedAppts = localStorage.getItem('efl_appts_v3');
-        const savedHols = localStorage.getItem('efl_holidays_v3');
+        const savedAppts = safeStorageGet('efl_appts_v3');
+        const savedHols = safeStorageGet('efl_holidays_v3');
         const rawAppts = savedAppts ? JSON.parse(savedAppts) : initialData.appointments;
         appts2026 = Array.isArray(rawAppts) ? rawAppts.map(Logic.sanitizeAppointment) : [];
         holidays2026 = savedHols ? JSON.parse(savedHols) : { ...initialData.personalHolidays };
@@ -272,7 +307,7 @@ export default function App() {
     const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
     const [linkedSheet, setLinkedSheet] = useState<LinkedSheetInfo | null>(() => {
         try {
-            const raw = localStorage.getItem(SHEET_LINK_KEY);
+            const raw = safeStorageGet(SHEET_LINK_KEY);
             return raw ? (JSON.parse(raw) as LinkedSheetInfo) : null;
         } catch {
             return null;
@@ -286,12 +321,16 @@ export default function App() {
     const [weeklyLocationFilter, setWeeklyLocationFilter] = useState<string>('all');
     const [weeklyTagFilter, setWeeklyTagFilter] = useState<string>('all');
     const [clearHolidays, setClearHolidays] = useState(false);
-    const [lang, setLang] = useState<Language>('en');
+    const [lang, setLang] = useState<Language>(() => {
+        const saved = safeStorageGet(LANG_KEY);
+        return saved === 'ja' ? 'ja' : 'en';
+    });
     const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+    const toastTimerRef = useRef<number | null>(null);
 
     const [store, setStore] = useState<SchedulerStore>(loadInitialStore);
     const [messageTemplate, setMessageTemplate] = useState<string>(() =>
-        Logic.migrateTemplate(localStorage.getItem(TEMPLATE_KEY))
+        Logic.migrateTemplate(safeStorageGet(TEMPLATE_KEY))
     );
 
     // Google Auth & Two-Way Sync state (token lives strictly in memory)
@@ -319,16 +358,28 @@ export default function App() {
     useEffect(() => { langRef.current = lang; }, [lang]);
 
     useEffect(() => {
-        localStorage.setItem(STORAGE_KEY_V4, JSON.stringify(store));
+        safeStorageSet(STORAGE_KEY_V4, JSON.stringify(store));
     }, [store]);
 
     useEffect(() => {
+        safeStorageSet(LANG_KEY, lang);
+    }, [lang]);
+
+    useEffect(() => {
         if (linkedSheet) {
-            localStorage.setItem(SHEET_LINK_KEY, JSON.stringify(linkedSheet));
+            safeStorageSet(SHEET_LINK_KEY, JSON.stringify(linkedSheet));
         } else {
-            localStorage.removeItem(SHEET_LINK_KEY);
+            safeStorageRemove(SHEET_LINK_KEY);
         }
     }, [linkedSheet]);
+
+    useEffect(() => {
+        return () => {
+            if (toastTimerRef.current !== null) {
+                window.clearTimeout(toastTimerRef.current);
+            }
+        };
+    }, []);
 
     useEffect(() => {
         const unsubscribe = initGoogleAuth(
@@ -420,6 +471,7 @@ export default function App() {
         const currentToken = tokenRef.current;
         const currentLink = linkedSheetRef.current;
         if (!currentToken || !currentLink?.spreadsheetId) return;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
         if (syncInFlightRef.current) return;
 
         syncInFlightRef.current = true;
@@ -463,8 +515,7 @@ export default function App() {
                     markDone(pushed.fingerprint);
                 } else {
                     setSyncStatus('conflict');
-                    setToast({ message: tNow.sheets_auto_conflict_toast, type: 'error' });
-                    setTimeout(() => setToast(null), 4000);
+                    showToast(tNow.sheets_auto_conflict_toast, 'error', 4000);
                 }
                 return;
             }
@@ -484,13 +535,11 @@ export default function App() {
                     hash: remoteHash
                 });
                 markDone(remoteHash);
-                setToast({ message: tNow.sheets_auto_pulled_toast, type: 'success' });
-                setTimeout(() => setToast(null), 3500);
+                showToast(tNow.sheets_auto_pulled_toast, 'success', 3500);
             } else if (localChanged && remoteChanged) {
                 // Both sides changed -> pause safely and let user pick
                 setSyncStatus('conflict');
-                setToast({ message: tNow.sheets_auto_conflict_toast, type: 'error' });
-                setTimeout(() => setToast(null), 4500);
+                showToast(tNow.sheets_auto_conflict_toast, 'error', 4500);
             } else {
                 setSyncStatus('synced');
             }
@@ -539,6 +588,7 @@ export default function App() {
         };
 
         window.addEventListener('focus', handleFocus);
+        window.addEventListener('online', handleFocus);
         document.addEventListener('visibilitychange', handleFocus);
         const intervalId = window.setInterval(() => {
             if (document.visibilityState === 'visible' && syncStatusRef.current !== 'conflict') {
@@ -548,19 +598,26 @@ export default function App() {
 
         return () => {
             window.removeEventListener('focus', handleFocus);
+            window.removeEventListener('online', handleFocus);
             document.removeEventListener('visibilitychange', handleFocus);
             window.clearInterval(intervalId);
         };
     }, [linkedSheet?.autoSync, linkedSheet?.spreadsheetId, googleToken]);
 
     useEffect(() => {
-        localStorage.setItem(TEMPLATE_KEY, messageTemplate);
+        safeStorageSet(TEMPLATE_KEY, messageTemplate);
     }, [messageTemplate]);
 
-    const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    const showToast = useCallback((message: string, type: 'success' | 'error' = 'success', durationMs = 3000) => {
+        if (toastTimerRef.current !== null) {
+            window.clearTimeout(toastTimerRef.current);
+        }
         setToast({ message, type });
-        setTimeout(() => setToast(null), 3000);
-    };
+        toastTimerRef.current = window.setTimeout(() => {
+            setToast(null);
+            toastTimerRef.current = null;
+        }, durationMs);
+    }, []);
 
     const activeYear = store.activeYear;
     const activeYearData: AcademicYearData = store.years[String(activeYear)] || {
@@ -778,7 +835,7 @@ export default function App() {
         showToast(`${dates.length} ${CONSTANTS.TRANSLATIONS[lang].holiday_deleted_toast}`, 'success');
     };
 
-    const handleSlotClick = (dayIndex: number, hour: number, minute: number) => {
+    const handleSlotClick = useCallback((dayIndex: number, hour: number, minute: number) => {
         const newAppt: Appointment = {
             id: Math.random().toString(36).slice(2, 11),
             title: '', location: '', frequency: 'Weekly', targetLessons: 35,
@@ -790,7 +847,12 @@ export default function App() {
         };
         setEditingAppt(newAppt);
         setIsModalOpen(true);
-    };
+    }, []);
+
+    const handleOpenEditAppt = useCallback((appt: Appointment) => {
+        setEditingAppt(appt);
+        setIsModalOpen(true);
+    }, []);
 
     const handleToggleHoliday = (dateStr: string) => {
         updateActiveYearData(prev => {
@@ -804,7 +866,7 @@ export default function App() {
         });
     };
 
-    const handleDragDrop = (e: React.DragEvent, targetDayIndex: number) => {
+    const handleDragDrop = useCallback((e: React.DragEvent, targetDayIndex: number) => {
         e.preventDefault();
         const id = e.dataTransfer.getData("text/plain");
         if (!id) return;
@@ -834,7 +896,7 @@ export default function App() {
                 };
             })
         }));
-    };
+    }, []);
 
     const handleRolloverConfirm = (config: {
         sourceYear: number;
@@ -894,24 +956,36 @@ export default function App() {
         );
     };
 
-    const dayLayouts = useMemo(() => {
-        const layouts: DayLayoutMap[] = Array(7).fill(null).map(() => new Map());
-        CONSTANTS.DAYS.forEach((_, dayIndex) => {
-            const dayAppts = filteredWeeklyAppointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex));
-            layouts[dayIndex] = Logic.calculateLayout(dayAppts);
+    const filteredByDay = useMemo(() => {
+        const buckets: Appointment[][] = Array.from({ length: 7 }, () => []);
+        filteredWeeklyAppointments.forEach(a => {
+            (a.daysOfWeek || []).forEach(d => {
+                if (d >= 0 && d < 7) buckets[d].push(a);
+            });
         });
-        return layouts;
+        return buckets;
     }, [filteredWeeklyAppointments]);
 
+    const dayLayouts = useMemo(() => {
+        return filteredByDay.map(dayAppts => Logic.calculateLayout(dayAppts));
+    }, [filteredByDay]);
+
     const hasConflict = useMemo(() => {
-        return CONSTANTS.DAYS.some((_, dayIndex) => {
-            const dayAppts = appointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex));
-            const layout = Logic.calculateLayout(dayAppts);
-            return Array.from(layout.entries()).some(([id, val]) => {
-                if (val.total <= 1) return false;
-                const appt = appointments.find(a => a.id === id);
-                return Boolean(appt && !appt.isSubstitute);
+        const byId = new Map<string, Appointment>();
+        const byDay: Appointment[][] = Array.from({ length: 7 }, () => []);
+        appointments.forEach(a => {
+            byId.set(a.id, a);
+            (a.daysOfWeek || []).forEach(d => {
+                if (d >= 0 && d < 7) byDay[d].push(a);
             });
+        });
+        return byDay.some(dayAppts => {
+            if (dayAppts.length < 2) return false;
+            const layout = Logic.calculateLayout(dayAppts);
+            for (const [id, val] of layout.entries()) {
+                if (val.total > 1 && !byId.get(id)?.isSubstitute) return true;
+            }
+            return false;
         });
     }, [appointments]);
 
@@ -1019,8 +1093,10 @@ export default function App() {
         const a = document.createElement('a');
         a.href = url;
         a.download = `yearly_scheduler_backup_${Logic.formatDateStr(new Date())}.json`;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         showToast(CONSTANTS.TRANSLATIONS[lang].all_years_backed_up, 'success');
     };
 
@@ -1088,14 +1164,16 @@ export default function App() {
 
     if (printingAppts) {
         return (
-            <AppointmentPrintView
-                appts={printingAppts}
-                allAppointments={appointments}
-                personalHolidays={personalHolidays}
-                academicYearStart={activeYear}
-                onBack={() => setPrintingAppts(null)}
-                lang={lang}
-            />
+            <Suspense fallback={<ViewFallback />}>
+                <AppointmentPrintView
+                    appts={printingAppts}
+                    allAppointments={appointments}
+                    personalHolidays={personalHolidays}
+                    academicYearStart={activeYear}
+                    onBack={() => setPrintingAppts(null)}
+                    lang={lang}
+                />
+            </Suspense>
         );
     }
 
@@ -1271,11 +1349,11 @@ export default function App() {
                                         key={day}
                                         day={lang === 'ja' ? CONSTANTS.DAYS_JP[dayIndex] : day}
                                         dayIndex={dayIndex}
-                                        appointments={filteredWeeklyAppointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(dayIndex))}
+                                        appointments={filteredByDay[dayIndex]}
                                         dayLayout={dayLayouts[dayIndex]}
                                         onDragDrop={handleDragDrop}
                                         onSlotClick={handleSlotClick}
-                                        onEditAppt={(appt) => { setEditingAppt(appt); setIsModalOpen(true); }}
+                                        onEditAppt={handleOpenEditAppt}
                                         appointmentStats={appointmentStats}
                                         lang={lang}
                                     />
@@ -1283,120 +1361,128 @@ export default function App() {
                             </div>
                         </div>
                     ) : (
-                        <WeekByWeekView
-                            appointments={filteredWeeklyAppointments}
-                            allAppointments={appointments}
-                            personalHolidays={personalHolidays}
-                            academicYearStart={activeYear}
-                            weekIndex={selectedWeekIndex}
-                            onWeekIndexChange={setSelectedWeekIndex}
-                            onSlotClick={handleSlotClick}
-                            onEditAppt={(appt) => { setEditingAppt(appt); setIsModalOpen(true); }}
-                            onUpdateAppt={handleSave}
-                            onShowToast={(msg) => showToast(msg, 'success')}
-                            lang={lang}
-                        />
+                        <Suspense fallback={<ViewFallback />}>
+                            <WeekByWeekView
+                                appointments={filteredWeeklyAppointments}
+                                allAppointments={appointments}
+                                personalHolidays={personalHolidays}
+                                academicYearStart={activeYear}
+                                weekIndex={selectedWeekIndex}
+                                onWeekIndexChange={setSelectedWeekIndex}
+                                onSlotClick={handleSlotClick}
+                                onEditAppt={handleOpenEditAppt}
+                                onUpdateAppt={handleSave}
+                                onShowToast={(msg) => showToast(msg, 'success')}
+                                lang={lang}
+                            />
+                        </Suspense>
                     )}
                 </div>
             )}
 
             {currentView === 'Calendar' && (
-                <YearlyView
-                    personalHolidays={personalHolidays}
-                    onToggleHoliday={handleToggleHoliday}
-                    appointments={appointments}
-                    onUpdateAppt={handleSave}
-                    academicYearStart={activeYear}
-                    onOpenRollover={() => setIsRolloverModalOpen(true)}
-                    lang={lang}
-                />
+                <Suspense fallback={<ViewFallback />}>
+                    <YearlyView
+                        personalHolidays={personalHolidays}
+                        onToggleHoliday={handleToggleHoliday}
+                        appointments={appointments}
+                        onUpdateAppt={handleSave}
+                        academicYearStart={activeYear}
+                        onOpenRollover={() => setIsRolloverModalOpen(true)}
+                        lang={lang}
+                    />
+                </Suspense>
             )}
 
             {currentView === 'Reports' && (
-                <ReportsView
-                    appointments={appointments}
-                    personalHolidays={personalHolidays}
-                    academicYearStart={activeYear}
-                    messageTemplate={messageTemplate}
-                    onAddClass={() => handleSlotClick(1, 10, 0)}
-                    onEditClass={(appt) => { setEditingAppt(appt); setIsModalOpen(true); }}
-                    onDuplicateClass={handleDuplicate}
-                    onDelete={handleDelete}
-                    onBulkDelete={handleBulkDelete}
-                    onUpsertHolidays={handleUpsertHolidays}
-                    onEditHoliday={handleEditHoliday}
-                    onDeleteHolidays={handleDeleteHolidays}
-                    onPrintGroup={(appts) => setPrintingAppts(appts)}
-                    onOpenWizard={() => openWizard(null)}
-                    lang={lang}
-                />
+                <Suspense fallback={<ViewFallback />}>
+                    <ReportsView
+                        appointments={appointments}
+                        personalHolidays={personalHolidays}
+                        academicYearStart={activeYear}
+                        messageTemplate={messageTemplate}
+                        onAddClass={() => handleSlotClick(1, 10, 0)}
+                        onEditClass={handleOpenEditAppt}
+                        onDuplicateClass={handleDuplicate}
+                        onDelete={handleDelete}
+                        onBulkDelete={handleBulkDelete}
+                        onUpsertHolidays={handleUpsertHolidays}
+                        onEditHoliday={handleEditHoliday}
+                        onDeleteHolidays={handleDeleteHolidays}
+                        onPrintGroup={(appts) => setPrintingAppts(appts)}
+                        onOpenWizard={() => openWizard(null)}
+                        lang={lang}
+                    />
+                </Suspense>
             )}
 
-            {isModalOpen && editingAppt && (
-                <AppointmentModal
-                    appt={editingAppt}
-                    onSave={handleSave}
-                    onClose={() => setIsModalOpen(false)}
-                    onDelete={handleDelete}
-                    onPrint={(appt) => { setIsModalOpen(false); setPrintingAppts([appt]); }}
-                    onOpenWizard={(appt) => { setIsModalOpen(false); openWizard(appt); }}
-                    personalHolidays={personalHolidays}
-                    academicYearStart={activeYear}
-                    availableTags={allTags}
-                    lang={lang}
-                    messageTemplate={messageTemplate}
-                    onUpdateTemplate={setMessageTemplate}
-                />
-            )}
+            <Suspense fallback={null}>
+                {isModalOpen && editingAppt && (
+                    <AppointmentModal
+                        appt={editingAppt}
+                        onSave={handleSave}
+                        onClose={() => setIsModalOpen(false)}
+                        onDelete={handleDelete}
+                        onPrint={(appt) => { setIsModalOpen(false); setPrintingAppts([appt]); }}
+                        onOpenWizard={(appt) => { setIsModalOpen(false); openWizard(appt); }}
+                        personalHolidays={personalHolidays}
+                        academicYearStart={activeYear}
+                        availableTags={allTags}
+                        lang={lang}
+                        messageTemplate={messageTemplate}
+                        onUpdateTemplate={setMessageTemplate}
+                    />
+                )}
 
-            {isWizardOpen && (
-                <SchedulingWizardModal
-                    appointments={appointments}
-                    personalHolidays={personalHolidays}
-                    academicYearStart={activeYear}
-                    initialAppt={wizardTargetAppt}
-                    onApply={handleWizardApply}
-                    onClose={() => { setIsWizardOpen(false); setWizardTargetAppt(null); }}
-                    lang={lang}
-                />
-            )}
+                {isWizardOpen && (
+                    <SchedulingWizardModal
+                        appointments={appointments}
+                        personalHolidays={personalHolidays}
+                        academicYearStart={activeYear}
+                        initialAppt={wizardTargetAppt}
+                        onApply={handleWizardApply}
+                        onClose={() => { setIsWizardOpen(false); setWizardTargetAppt(null); }}
+                        lang={lang}
+                    />
+                )}
 
-            {isSheetsModalOpen && (
-                <GoogleSheetsModal
-                    store={store}
-                    messageTemplate={messageTemplate}
-                    linkedSheet={linkedSheet}
-                    user={googleUser}
-                    token={googleToken}
-                    isCheckingAuth={isCheckingAuth}
-                    needsAuth={needsAuth}
-                    syncStatus={syncStatus}
-                    syncError={syncError}
-                    onAuthChange={handleGoogleAuthChange}
-                    onUpdateLinkedSheet={setLinkedSheet}
-                    onApplyPulledData={handleApplyPulledData}
-                    onRunTwoWaySync={runTwoWaySync}
-                    onMarkSynced={() => { setSyncStatus('synced'); setSyncError(null); }}
-                    onShowToast={showToast}
-                    onClose={() => setIsSheetsModalOpen(false)}
-                    lang={lang}
-                />
-            )}
+                {isSheetsModalOpen && (
+                    <GoogleSheetsModal
+                        store={store}
+                        messageTemplate={messageTemplate}
+                        linkedSheet={linkedSheet}
+                        user={googleUser}
+                        token={googleToken}
+                        isCheckingAuth={isCheckingAuth}
+                        needsAuth={needsAuth}
+                        syncStatus={syncStatus}
+                        syncError={syncError}
+                        onAuthChange={handleGoogleAuthChange}
+                        onUpdateLinkedSheet={setLinkedSheet}
+                        onApplyPulledData={handleApplyPulledData}
+                        onRunTwoWaySync={runTwoWaySync}
+                        onMarkSynced={() => { setSyncStatus('synced'); setSyncError(null); }}
+                        onShowToast={showToast}
+                        onClose={() => setIsSheetsModalOpen(false)}
+                        lang={lang}
+                    />
+                )}
 
-            {isRolloverModalOpen && (
-                <RolloverModal
-                    years={store.years}
-                    defaultSourceYear={store.years[String(activeYear)]?.appointments.length ? activeYear : previousYear}
-                    defaultTargetYear={
-                        store.years[String(activeYear)]?.appointments.length
-                            ? activeYear + 1
-                            : activeYear
-                    }
-                    onClose={() => setIsRolloverModalOpen(false)}
-                    onConfirm={handleRolloverConfirm}
-                    lang={lang}
-                />
-            )}
+                {isRolloverModalOpen && (
+                    <RolloverModal
+                        years={store.years}
+                        defaultSourceYear={store.years[String(activeYear)]?.appointments.length ? activeYear : previousYear}
+                        defaultTargetYear={
+                            store.years[String(activeYear)]?.appointments.length
+                                ? activeYear + 1
+                                : activeYear
+                        }
+                        onClose={() => setIsRolloverModalOpen(false)}
+                        onConfirm={handleRolloverConfirm}
+                        lang={lang}
+                    />
+                )}
+            </Suspense>
 
             {isClearModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 modal-enter">
