@@ -22,8 +22,10 @@ import {
     Plane,
     Sparkles,
     CalendarOff,
-    Trash2
+    Trash2,
+    Send
 } from 'lucide-react';
+import { SubstituteModal } from './SubstituteModal';
 
 type SortOption =
     | 'title_asc'
@@ -67,6 +69,7 @@ export const YearlyView: React.FC<Props> = ({
     lang
 }) => {
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
+    const [subTarget, setSubTarget] = useState<{ appt: Appointment; dateStr: string } | null>(null);
     const [showQuickEventForm, setShowQuickEventForm] = useState(false);
     const [quickEventTitle, setQuickEventTitle] = useState('');
     const [quickEventEndDate, setQuickEventEndDate] = useState('');
@@ -464,28 +467,28 @@ export const YearlyView: React.FC<Props> = ({
         : [];
 
     return (
-        <div className="flex-1 min-h-0 p-4 md:p-8 bg-[#EBEFF3] overflow-y-auto">
+        <div className="flex-1 min-h-0 p-2.5 sm:p-4 lg:p-8 bg-[#EBEFF3] overflow-y-auto">
             <div className="max-w-[1920px] mx-auto pb-16">
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-4">
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-3 lg:mb-4 gap-2 lg:gap-4">
                     <div>
-                        <h2 className="text-2xl font-bold text-[#374355]">{t.acad_cal} {yearLabel}</h2>
-                        <p className="text-[#8393A7] text-sm">{t.manage_hint}</p>
+                        <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-[#374355]">{t.acad_cal} {yearLabel}</h2>
+                        <p className="hidden sm:block text-[#8393A7] text-xs lg:text-sm">{t.manage_hint}</p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#53657D]">
-                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#D1335B]/20 rounded"></span> {t.nat_holiday}</div>
-                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#374355] rounded"></span> {t.pers_holiday}</div>
-                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#00897B] rounded"></span> {t.travel_legend}</div>
-                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#5E35B1] rounded"></span> {t.no_lesson_event_legend}</div>
-                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#F59E0B] rounded-full"></span> {t.special_event_legend}</div>
-                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 border-b-4 border-[#0081D5] bg-white"></span> {t.lesson_day}</div>
-                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#D1335B] rounded"></span> {t.conflict}</div>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 lg:gap-3 text-[10px] sm:text-xs font-bold text-[#53657D]">
+                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#D1335B]/20 rounded"></span> {t.nat_holiday}</div>
+                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#374355] rounded"></span> {t.pers_holiday}</div>
+                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#00897B] rounded"></span> {t.travel_legend}</div>
+                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#5E35B1] rounded"></span> {t.no_lesson_event_legend}</div>
+                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#F59E0B] rounded-full"></span> {t.special_event_legend}</div>
+                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 border-b-4 border-[#0081D5] bg-white"></span> {t.lesson_day}</div>
+                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#D1335B] rounded"></span> {t.conflict}</div>
                     </div>
                 </div>
 
-                {/* Filter & Sort Control Bar */}
+                {/* Filter & Sort Control Bar (Desktop only for clean mobile experience) */}
                 {appointments.length > 0 && (
-                    <div className="bg-white border border-[#ADB9C9] rounded-xl shadow-sm p-3 mb-6 space-y-3">
+                    <div className="hidden lg:block bg-white border border-[#ADB9C9] rounded-xl shadow-sm p-3 mb-6 space-y-3">
                         <div className="flex flex-wrap items-center gap-2.5">
                             {/* Search Input */}
                             <div className="relative flex-1 min-w-[200px] max-w-xs">
@@ -693,9 +696,9 @@ export const YearlyView: React.FC<Props> = ({
                     </div>
                 )}
 
-                <div className="flex flex-col xl:flex-row gap-6 items-start">
+                <div className="flex flex-col xl:flex-row gap-4 lg:gap-6 items-start">
                     {/* Calendar Grid */}
-                    <div className="flex-1 w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6">
+                    <div className="flex-1 w-full grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-6">
                         {months.map((monthDate) => {
                             const year = monthDate.getFullYear();
                             const month = monthDate.getMonth();
@@ -704,16 +707,16 @@ export const YearlyView: React.FC<Props> = ({
                             const locale = lang === 'ja' ? 'ja-JP' : 'en-US';
 
                             return (
-                                <div key={`${year}-${month}`} className="bg-white rounded-lg shadow-sm border border-[#ADB9C9] p-4">
-                                    <h3 className="text-center font-bold mb-4 text-[#53657D] border-b border-[#EBEFF3] pb-2">
-                                        {monthDate.toLocaleDateString(locale, { month: 'long', year: 'numeric' })}
+                                <div key={`${year}-${month}`} className="bg-white rounded-lg shadow-sm border border-[#ADB9C9] p-2 sm:p-3 lg:p-4">
+                                    <h3 className="text-center font-bold mb-1.5 sm:mb-3 lg:mb-4 text-[11px] sm:text-sm lg:text-base text-[#53657D] border-b border-[#EBEFF3] pb-1 sm:pb-2">
+                                        {monthDate.toLocaleDateString(locale, { month: 'short', year: 'numeric' })}
                                     </h3>
-                                    <div className="grid grid-cols-7 gap-1 text-center mb-2">
+                                    <div className="grid grid-cols-7 gap-0.5 sm:gap-1 text-center mb-1 sm:mb-2">
                                         {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map(d => (
-                                            <div key={d} className="text-[10px] text-[#ADB9C9] uppercase font-bold">{d}</div>
+                                            <div key={d} className="text-[8px] sm:text-[10px] text-[#ADB9C9] uppercase font-bold">{d.slice(0, 2)}</div>
                                         ))}
                                     </div>
-                                    <div className="grid grid-cols-7 gap-1 text-sm">
+                                    <div className="grid grid-cols-7 gap-0.5 sm:gap-1 text-[10px] sm:text-xs">
                                         {Array.from({ length: firstDay }).map((_, i) => <div key={`empty-${i}`} />)}
                                         {Array.from({ length: daysInMonth }).map((_, i) => {
                                             const date = new Date(year, month, i + 1);
@@ -730,13 +733,13 @@ export const YearlyView: React.FC<Props> = ({
                                                 <div
                                                     key={i}
                                                     onClick={() => setSelectedDate(dateStr)}
-                                                    className={`relative aspect-square flex items-center justify-center rounded transition-colors text-xs ${styles.className}`}
+                                                    className={`relative aspect-square flex items-center justify-center rounded transition-colors text-[10px] sm:text-xs ${styles.className}`}
                                                     style={styles.style}
                                                     title={tooltipParts.length > 0 ? tooltipParts.join(' • ') : dateStr}
                                                 >
                                                     {i + 1}
                                                     {hasInfoDot && (
-                                                        <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />
+                                                        <span className="absolute top-0.5 right-0.5 w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-[#F59E0B]" />
                                                     )}
                                                 </div>
                                             );
@@ -747,8 +750,8 @@ export const YearlyView: React.FC<Props> = ({
                         })}
                     </div>
 
-                    {/* Lesson Counts Sidebar */}
-                    <div className="w-full xl:w-80 flex-shrink-0 bg-white rounded-xl shadow-sm border border-[#ADB9C9] overflow-hidden xl:sticky xl:top-4 order-first xl:order-last">
+                    {/* Lesson Counts Sidebar (Desktop / large tablet) */}
+                    <div className="hidden lg:block w-full xl:w-80 flex-shrink-0 bg-white rounded-xl shadow-sm border border-[#ADB9C9] overflow-hidden xl:sticky xl:top-4 order-first xl:order-last">
                         <div className="p-4 border-b border-[#EBEFF3] bg-gray-50 flex items-center justify-between">
                             <div className="flex items-center gap-2">
                                 <Target size={16} className="text-[#0081D5]" />
@@ -1058,22 +1061,36 @@ export const YearlyView: React.FC<Props> = ({
                                                             <div className={`font-bold text-sm truncate ${!isScheduled ? 'text-[#C9D3DF] line-through' : 'text-[#374355]'}`}>{appt.title}</div>
                                                             <div className="text-xs text-[#8393A7] flex items-center gap-2">
                                                                 {Logic.formatTime(appt.startHour, appt.startMinute)}
-                                                                {isSub && <span className="text-[#53657D] font-bold bg-[#EBEFF3] px-1 rounded">{t.sub}</span>}
+                                                                {isSub && (
+                                                                    <span className="text-[#53657D] font-bold bg-[#EBEFF3] px-1 rounded">
+                                                                        {appt.substituteTeachers?.[selectedDate] ? `${t.sub_with_name} ${appt.substituteTeachers[selectedDate]}` : t.sub}
+                                                                    </span>
+                                                                )}
                                                                 {isAdded && <span className="text-[#03BD5B] font-bold bg-[#03BD5B]/10 px-1 rounded flex items-center gap-1"><PlusCircle size={10} /> Manual</span>}
                                                                 {isClashing && <span className="text-[#D1335B] font-bold flex items-center gap-1"><AlertTriangle size={10} /> {t.conflict}</span>}
                                                             </div>
                                                         </div>
                                                     </div>
 
-                                                    <div className="flex gap-2">
+                                                    <div className="flex gap-1.5 flex-shrink-0">
                                                         {isScheduled && (
-                                                            <button
-                                                                onClick={() => toggleSubstitute(appt, selectedDate)}
-                                                                title="Toggle Substitute Teacher for this day"
-                                                                className={`p-2 rounded transition-colors ${isSub ? 'bg-[#374355] text-white' : 'bg-[#EBEFF3] text-[#53657D] hover:bg-[#C9D3DF]'}`}
-                                                            >
-                                                                <UserCheck size={16} />
-                                                            </button>
+                                                            <>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setSubTarget({ appt, dateStr: selectedDate })}
+                                                                    title={t.sub_send_btn}
+                                                                    className="p-2 rounded transition-colors bg-[#0081D5]/10 text-[#0081D5] hover:bg-[#0081D5]/20"
+                                                                >
+                                                                    <Send size={15} />
+                                                                </button>
+                                                                <button
+                                                                    onClick={() => toggleSubstitute(appt, selectedDate)}
+                                                                    title={t.toggle_sub_date}
+                                                                    className={`p-2 rounded transition-colors ${isSub ? 'bg-[#374355] text-white' : 'bg-[#EBEFF3] text-[#53657D] hover:bg-[#C9D3DF]'}`}
+                                                                >
+                                                                    <UserCheck size={16} />
+                                                                </button>
+                                                            </>
                                                         )}
                                                         <button
                                                             onClick={() => toggleLessonStatus(appt, selectedDate)}
@@ -1109,6 +1126,16 @@ export const YearlyView: React.FC<Props> = ({
                         )}
                     </div>
                 </div>
+            )}
+
+            {subTarget && (
+                <SubstituteModal
+                    appt={subTarget.appt}
+                    dateStr={subTarget.dateStr}
+                    onSave={(updated) => onUpdateAppt(updated)}
+                    onClose={() => setSubTarget(null)}
+                    lang={lang}
+                />
             )}
         </div>
     );

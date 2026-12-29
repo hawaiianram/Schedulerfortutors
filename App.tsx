@@ -200,21 +200,27 @@ const Header = ({
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
     return (
-        <header className="bg-white border-b border-[#ADB9C9] px-3 sm:px-4 lg:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3 shadow-sm z-30 relative no-print">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                <div className="bg-[#0081D5] p-1.5 sm:p-2 rounded-lg text-white flex-shrink-0"><Calendar size={20} /></div>
+        <header className="bg-white border-b border-[#ADB9C9] px-2.5 sm:px-4 lg:px-6 py-2 lg:py-3 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2.5 lg:gap-3 shadow-sm z-30 relative no-print">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1 sm:flex-initial">
+                <div className="bg-[#0081D5] p-1 sm:p-1.5 lg:p-2 rounded-lg text-white flex-shrink-0">
+                    <Calendar size={16} className="lg:w-5 lg:h-5" />
+                </div>
                 <div className="min-w-0">
-                    <h1 className="text-sm sm:text-lg lg:text-xl font-brand font-medium text-[#0081D5] leading-tight truncate">Yearly Scheduler for Tutors</h1>
-                    <p className="text-[11px] sm:text-xs text-[#53657D] truncate">{Logic.formatAcademicYearHeader(activeYear, lang)}</p>
+                    <h1 className="text-xs sm:text-base lg:text-xl font-brand font-medium text-[#0081D5] leading-tight truncate">
+                        Yearly Scheduler for Tutors
+                    </h1>
+                    <p className="hidden sm:block text-[10px] lg:text-xs text-[#53657D] truncate">
+                        {Logic.formatAcademicYearHeader(activeYear, lang)}
+                    </p>
                 </div>
 
                 {/* Academic Year Switcher */}
-                <div className="flex items-center gap-1 sm:gap-1.5 ml-1 sm:ml-2 pl-2 sm:pl-3 border-l border-[#ADB9C9] flex-shrink-0">
+                <div className="flex items-center gap-1 sm:gap-1.5 ml-1 sm:ml-2 pl-1.5 sm:pl-3 border-l border-[#ADB9C9] flex-shrink-0">
                     <select
                         value={activeYear}
                         onChange={(e) => onSelectYear(Number(e.target.value))}
                         aria-label={t.acad_year}
-                        className="bg-[#EBEFF3] border border-[#ADB9C9] rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-bold text-[#374355] hover:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5] outline-none cursor-pointer"
+                        className="bg-[#EBEFF3] border border-[#ADB9C9] rounded-md sm:rounded-lg px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs lg:text-sm font-bold text-[#374355] hover:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5] outline-none cursor-pointer"
                     >
                         {availableYears.map(y => (
                             <option key={y} value={y}>
@@ -225,7 +231,7 @@ const Header = ({
                     <button
                         onClick={onOpenRollover}
                         title={t.prepare_next_year}
-                        className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 transition-colors whitespace-nowrap"
+                        className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 transition-colors whitespace-nowrap"
                     >
                         <CalendarPlus size={15} />
                         <span className="hidden xl:inline">{t.prepare_next_year}</span>
@@ -233,30 +239,32 @@ const Header = ({
                 </div>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3 flex-wrap w-full sm:w-auto justify-between sm:justify-end">
+            <div className="flex items-center gap-1 sm:gap-1.5 lg:gap-3 flex-wrap w-full sm:w-auto justify-between sm:justify-end">
                 {hasConflict && (
                     <button
                         type="button"
                         onClick={onJumpToConflict}
                         title={t.conflicts_found_hint}
-                        className="flex items-center gap-1.5 bg-[#D1335B]/10 hover:bg-[#D1335B]/20 text-[#D1335B] border border-[#D1335B]/30 px-2.5 py-1.5 rounded-lg text-xs font-bold animate-pulse transition-colors"
+                        className="flex items-center gap-1 bg-[#D1335B]/10 hover:bg-[#D1335B]/20 text-[#D1335B] border border-[#D1335B]/30 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-bold animate-pulse transition-colors"
                     >
-                        <AlertTriangle size={14} /> {t.conflicts}
+                        <AlertTriangle size={13} />
+                        <span className="hidden sm:inline">{t.conflicts}</span>
                     </button>
                 )}
 
-                <div className="bg-[#EBEFF3] p-1 rounded-lg flex">
-                    <button onClick={() => setCurrentView('Planner')} className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md ${currentView === 'Planner' ? 'bg-white shadow text-[#0081D5]' : 'text-[#8393A7] hover:text-[#374355]'}`}>
-                        <LayoutGrid size={15} /> {t.weekly}
+                <div className="bg-[#EBEFF3] p-0.5 sm:p-1 rounded-md sm:rounded-lg flex">
+                    <button onClick={() => setCurrentView('Planner')} className={`flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs lg:text-sm font-medium rounded ${currentView === 'Planner' ? 'bg-white shadow text-[#0081D5]' : 'text-[#8393A7] hover:text-[#374355]'}`}>
+                        <LayoutGrid size={13} className="sm:w-[15px] sm:h-[15px]" /> {t.weekly}
                     </button>
-                    <button onClick={() => setCurrentView('Calendar')} className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md ${currentView === 'Calendar' ? 'bg-white shadow text-[#0081D5]' : 'text-[#8393A7] hover:text-[#374355]'}`}>
-                        <Calendar size={15} /> {t.yearly}
+                    <button onClick={() => setCurrentView('Calendar')} className={`flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs lg:text-sm font-medium rounded ${currentView === 'Calendar' ? 'bg-white shadow text-[#0081D5]' : 'text-[#8393A7] hover:text-[#374355]'}`}>
+                        <Calendar size={13} className="sm:w-[15px] sm:h-[15px]" /> {t.yearly}
                     </button>
                 </div>
 
-                <div className="h-6 w-px bg-[#ADB9C9] mx-0.5 hidden sm:block"></div>
+                <div className="h-6 w-px bg-[#ADB9C9] mx-0.5 hidden lg:block"></div>
 
-                <div className="flex gap-1">
+                {/* Desktop-only backup / restore / clear controls */}
+                <div className="hidden lg:flex gap-1">
                     <button onClick={onBackup} title={t.backup_data} className="p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg">
                         <Save size={17} />
                     </button>
@@ -291,16 +299,16 @@ const Header = ({
                     )}
                 </button>
 
-                <button onClick={onOpenShortcuts} title={t.shortcuts_title} className="hidden md:flex p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg items-center">
+                <button onClick={onOpenShortcuts} title={t.shortcuts_title} className="hidden lg:flex p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg items-center">
                     <Keyboard size={17} />
                 </button>
 
-                <button onClick={() => setLang(lang === 'en' ? 'ja' : 'en')} className="p-1.5 sm:p-2 text-[#0081D5] hover:bg-[#0081D5]/10 rounded-lg flex items-center gap-1 font-bold text-xs sm:text-sm">
-                    <Globe size={16} /> {lang === 'en' ? 'EN' : 'JP'}
+                <button onClick={() => setLang(lang === 'en' ? 'ja' : 'en')} className="p-1 sm:p-1.5 lg:p-2 text-[#0081D5] hover:bg-[#0081D5]/10 rounded-md sm:rounded-lg flex items-center gap-1 font-bold text-[11px] sm:text-xs lg:text-sm">
+                    <Globe size={14} className="sm:w-4 sm:h-4" /> {lang === 'en' ? 'EN' : 'JP'}
                 </button>
 
-                <button onClick={() => setCurrentView('Reports')} className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm shadow-sm hover:bg-gray-50 ${currentView === 'Reports' ? 'bg-[#374355] text-white hover:bg-[#3D4D65]' : 'bg-white text-[#374355] border border-[#ADB9C9]'}`}>
-                    <FileSpreadsheet size={14} /> {t.reports}
+                <button onClick={() => setCurrentView('Reports')} className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 lg:py-2 rounded-md sm:rounded-lg text-[11px] sm:text-xs lg:text-sm shadow-sm hover:bg-gray-50 ${currentView === 'Reports' ? 'bg-[#374355] text-white hover:bg-[#3D4D65]' : 'bg-white text-[#374355] border border-[#ADB9C9]'}`}>
+                    <FileSpreadsheet size={13} className="sm:w-[14px] sm:h-[14px]" /> {t.reports}
                 </button>
 
                 <button
@@ -308,9 +316,9 @@ const Header = ({
                     onClick={onLock}
                     title={t.auth_lock_title}
                     aria-label={t.auth_lock_btn}
-                    className="p-2 text-[#53657D] hover:text-[#D1335B] hover:bg-[#D1335B]/10 rounded-lg transition-colors"
+                    className="p-1.5 sm:p-2 text-[#53657D] hover:text-[#D1335B] hover:bg-[#D1335B]/10 rounded-md sm:rounded-lg transition-colors"
                 >
-                    <Lock size={17} />
+                    <Lock size={15} className="sm:w-[17px] sm:h-[17px]" />
                 </button>
             </div>
         </header>
@@ -1328,37 +1336,37 @@ export default function App() {
             {currentView === 'Planner' && (
                 <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
                     {/* Planner Mode & Filter Toolbar */}
-                    <div className="bg-white border-b border-[#ADB9C9] px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 flex-shrink-0 no-print">
-                        <div className="flex flex-wrap items-center gap-2">
+                    <div className="bg-white border-b border-[#ADB9C9] px-2.5 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 flex-shrink-0 no-print">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                             <div className="flex items-center bg-[#EBEFF3] p-0.5 rounded-lg border border-[#ADB9C9]/60">
                                 <button
                                     onClick={() => setPlannerMode('template')}
-                                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${plannerMode === 'template' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                    className={`flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors ${plannerMode === 'template' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
                                 >
-                                    <LayoutGrid size={14} /> {t.template_view}
+                                    <LayoutGrid size={13} /> {t.template_view}
                                 </button>
                                 <button
                                     onClick={() => setPlannerMode('weekByWeek')}
-                                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${plannerMode === 'weekByWeek' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                    className={`flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors ${plannerMode === 'weekByWeek' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
                                 >
-                                    <CalendarRange size={14} /> {t.week_by_week}
+                                    <CalendarRange size={13} /> {t.week_by_week}
                                 </button>
                             </div>
 
                             {appointments.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="hidden sm:flex flex-wrap items-center gap-1.5">
                                     <div className="relative">
-                                        <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8393A7]" />
+                                        <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#8393A7]" />
                                         <input
                                             type="text"
                                             value={weeklySearch}
                                             onChange={(e) => setWeeklySearch(e.target.value)}
                                             placeholder={t.search_classes_short}
-                                            className="pl-7 pr-2.5 py-1 text-xs border border-[#ADB9C9] rounded-lg bg-[#EBEFF3]/40 focus:bg-white focus:ring-2 focus:ring-[#0081D5] outline-none w-40 sm:w-48 text-[#374355]"
+                                            className="pl-6 pr-2 py-1 text-[11px] sm:text-xs border border-[#ADB9C9] rounded-lg bg-[#EBEFF3]/40 focus:bg-white focus:ring-2 focus:ring-[#0081D5] outline-none w-36 sm:w-44 lg:w-48 text-[#374355]"
                                         />
                                     </div>
 
-                                    <div className="relative flex items-center">
+                                    <div className="hidden lg:flex relative items-center">
                                         <MapPin size={12} className="absolute left-2 text-[#8393A7] pointer-events-none" />
                                         <select
                                             value={weeklyLocationFilter}
@@ -1376,7 +1384,7 @@ export default function App() {
                                         </select>
                                     </div>
 
-                                    <div className="relative flex items-center">
+                                    <div className="hidden lg:flex relative items-center">
                                         <Tag size={12} className="absolute left-2 text-[#A939B9] pointer-events-none" />
                                         <select
                                             value={weeklyTagFilter}
@@ -1416,9 +1424,11 @@ export default function App() {
 
                         <button
                             onClick={() => openWizard(null)}
-                            className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#0081D5] text-white hover:bg-[#0081D5]/90 shadow-sm transition-colors whitespace-nowrap"
+                            className="flex items-center gap-1 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold bg-[#0081D5] text-white hover:bg-[#0081D5]/90 shadow-sm transition-colors whitespace-nowrap"
                         >
-                            <Wand2 size={14} /> {t.scheduling_wizard}
+                            <Wand2 size={13} />
+                            <span className="hidden sm:inline">{t.scheduling_wizard}</span>
+                            <span className="sm:hidden">{t.add_class}</span>
                         </button>
                     </div>
 
@@ -1444,16 +1454,16 @@ export default function App() {
                                 </div>
                             )}
 
-                            <div className="flex min-w-[1000px] pb-20">
-                                <div className="w-16 flex-shrink-0 bg-white border-r border-[#ADB9C9] sticky left-0 z-20">
+                            <div className="flex min-w-[680px] sm:min-w-[840px] lg:min-w-[1000px] pb-20">
+                                <div className="w-11 sm:w-14 lg:w-16 flex-shrink-0 bg-white border-r border-[#ADB9C9] sticky left-0 z-20">
                                     <div className="h-10 border-b border-[#ADB9C9] bg-[#EBEFF3] sticky top-0 z-30 box-border"></div>
                                     {Array.from({ length: CONSTANTS.END_HOUR - CONSTANTS.START_HOUR }).map((_, i) => (
                                         <div
                                             key={i}
-                                            className="border-t border-[#EBEFF3] text-xs text-[#8393A7] text-right pr-2 relative box-border first:border-t-0"
+                                            className="border-t border-[#EBEFF3] text-[10px] sm:text-xs text-[#8393A7] text-right pr-1 sm:pr-2 relative box-border first:border-t-0"
                                             style={{ height: CONSTANTS.PIXELS_PER_HOUR }}
                                         >
-                                            <span className={`absolute right-2 ${i === 0 ? 'top-0.5' : 'top-0 transform -translate-y-1/2'}`}>
+                                            <span className={`absolute right-1 sm:right-2 ${i === 0 ? 'top-0.5' : 'top-0 transform -translate-y-1/2'}`}>
                                                 {Logic.formatTime(CONSTANTS.START_HOUR + i, 0)}
                                             </span>
                                         </div>

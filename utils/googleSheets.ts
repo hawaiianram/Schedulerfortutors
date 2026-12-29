@@ -30,7 +30,8 @@ const CLASSES_HEADERS = [
     'substituteDates',
     'isSubstitute',
     'tags',
-    'color'
+    'color',
+    'substituteTeachers'
 ];
 
 const HOLIDAYS_HEADERS = ['year', 'date', 'label', 'type'];
@@ -107,6 +108,9 @@ export const computeSyncFingerprint = (
                     excludedDates: [...(a.excludedDates || [])].sort(),
                     additionalDates: [...(a.additionalDates || [])].sort(),
                     substituteDates: [...(a.substituteDates || [])].sort(),
+                    substituteTeachers: a.substituteTeachers
+                        ? Object.keys(a.substituteTeachers).sort().map(k => [k, a.substituteTeachers![k]])
+                        : [],
                     isSubstitute: Boolean(a.isSubstitute)
                 }))
                 .sort((a, b) => a.id.localeCompare(b.id));
@@ -394,7 +398,10 @@ export const buildSheetRowsFromStore = (
                 (appt.substituteDates || []).join(', '),
                 Boolean(appt.isSubstitute),
                 (appt.tags || []).join('; '),
-                appt.color || ''
+                appt.color || '',
+                appt.substituteTeachers && Object.keys(appt.substituteTeachers).length > 0
+                    ? JSON.stringify(appt.substituteTeachers)
+                    : ''
             ]);
         });
 
@@ -532,7 +539,7 @@ export const pushStoreToSheet = async (
             method: 'POST',
             body: JSON.stringify({
                 ranges: [
-                    `${SHEET_TABS.CLASSES}!A:T`,
+                    `${SHEET_TABS.CLASSES}!A:U`,
                     `${SHEET_TABS.HOLIDAYS}!A:D`,
                     `${SHEET_TABS.EVENTS}!A:H`,
                     `${SHEET_TABS.GENERATED}!A:O`,
@@ -596,7 +603,7 @@ export const pullYearsFromSheet = async (
     }
 
     const ranges: string[] = [];
-    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:T5000`);
+    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:U5000`);
     if (tabNames.has(SHEET_TABS.HOLIDAYS)) ranges.push(`${SHEET_TABS.HOLIDAYS}!A1:D5000`);
     if (tabNames.has(SHEET_TABS.EVENTS)) ranges.push(`${SHEET_TABS.EVENTS}!A1:H2000`);
     if (tabNames.has(SHEET_TABS.SETTINGS)) ranges.push(`${SHEET_TABS.SETTINGS}!A1:B200`);
@@ -668,6 +675,16 @@ export const pullYearsFromSheet = async (
                     excludedDates: splitList(String(get(row, 'excludedDates')), /[,;\s]+/),
                     additionalDates: splitList(String(get(row, 'additionalDates')), /[,;\s]+/),
                     substituteDates: splitList(String(get(row, 'substituteDates')), /[,;\s]+/),
+                    substituteTeachers: (() => {
+                        const raw = String(get(row, 'substituteTeachers')).trim();
+                        if (!raw) return undefined;
+                        try {
+                            const parsed = JSON.parse(raw);
+                            return parsed && typeof parsed === 'object' ? parsed : undefined;
+                        } catch {
+                            return undefined;
+                        }
+                    })(),
                     isSubstitute: parseBool(String(get(row, 'isSubstitute')))
                 };
 

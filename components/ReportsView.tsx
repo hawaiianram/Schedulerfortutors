@@ -566,31 +566,31 @@ export const ReportsView: React.FC<Props> = ({
             : d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 
     return (
-        <div className="p-6 md:p-8 bg-[#EBEFF3] min-h-full overflow-y-auto">
-            <div className="max-w-[1600px] mx-auto pb-24">
+        <div className="flex-1 min-h-0 p-3 sm:p-5 lg:p-8 bg-[#EBEFF3] overflow-y-auto">
+            <div className="max-w-[1600px] mx-auto pb-20">
                 {/* Header & Mode Switcher */}
-                <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-6 no-print gap-4">
+                <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-4 lg:mb-6 no-print gap-2.5 lg:gap-4">
                     <div>
-                        <h2 className="text-2xl font-bold text-[#374355]">{t.data_reports}</h2>
-                        <div className="text-sm text-[#8393A7]">
+                        <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-[#374355]">{t.data_reports}</h2>
+                        <div className="text-xs sm:text-sm text-[#8393A7]">
                             {Logic.formatAcademicYearHeader(academicYearStart, lang)} • {appointments.length} {t.active_classes} • {Object.keys(personalHolidays).length} {t.pers_holiday}
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+                    <div className="flex flex-wrap items-center gap-2 lg:gap-3 w-full lg:w-auto">
                         {/* Tab Switcher */}
-                        <div className="bg-white border border-[#ADB9C9] p-1 rounded-lg flex shadow-sm">
+                        <div className="bg-white border border-[#ADB9C9] p-0.5 sm:p-1 rounded-lg flex shadow-sm w-full sm:w-auto">
                             <button
                                 onClick={() => setActiveTab('classes')}
-                                className={`flex items-center gap-2 px-4 py-1.5 rounded-md text-sm font-bold transition-colors ${activeTab === 'classes' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
+                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors ${activeTab === 'classes' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
                             >
-                                <BookOpen size={15} /> {t.classes_tab} ({appointments.length})
+                                <BookOpen size={14} /> {t.classes_tab} ({appointments.length})
                             </button>
                             <button
                                 onClick={() => setActiveTab('holidays')}
-                                className={`flex items-center gap-2 px-4 py-1.5 rounded-md text-sm font-bold transition-colors ${activeTab === 'holidays' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
+                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors ${activeTab === 'holidays' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
                             >
-                                <CalendarOff size={15} /> {t.holidays_events_tab} ({Object.keys(personalHolidays).length + events.length})
+                                <CalendarOff size={14} /> {t.holidays_events_tab} ({Object.keys(personalHolidays).length + events.length})
                             </button>
                         </div>
 
@@ -599,7 +599,7 @@ export const ReportsView: React.FC<Props> = ({
                                 <select
                                     value={filterDay}
                                     onChange={(e) => setFilterDay(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                                    className="px-3 py-2 border border-[#ADB9C9] rounded-lg bg-white text-sm font-medium text-[#374355] shadow-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    className="hidden md:block px-3 py-2 border border-[#ADB9C9] rounded-lg bg-white text-xs lg:text-sm font-medium text-[#374355] shadow-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
                                 >
                                     <option value="all">{t.all_days}</option>
                                     {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map((dayName, idx) => (
@@ -607,13 +607,13 @@ export const ReportsView: React.FC<Props> = ({
                                     ))}
                                 </select>
 
-                                <div className="relative flex items-center">
+                                <div className="hidden md:flex relative items-center">
                                     <Tag size={14} className="absolute left-3 text-[#A939B9] pointer-events-none" />
                                     <select
                                         value={filterTag}
                                         onChange={(e) => setFilterTag(e.target.value)}
                                         aria-label={t.all_tags}
-                                        className={`pl-8 pr-3 py-2 border rounded-lg text-sm font-medium shadow-sm focus:ring-2 focus:ring-[#A939B9] outline-none cursor-pointer ${filterTag !== 'all' ? 'bg-[#A939B9]/10 border-[#A939B9] text-[#A939B9]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
+                                        className={`pl-8 pr-3 py-2 border rounded-lg text-xs lg:text-sm font-medium shadow-sm focus:ring-2 focus:ring-[#A939B9] outline-none cursor-pointer ${filterTag !== 'all' ? 'bg-[#A939B9]/10 border-[#A939B9] text-[#A939B9]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
                                     >
                                         <option value="all">{t.all_tags}</option>
                                         {tagOptions.values.map(tag => (
@@ -626,20 +626,20 @@ export const ReportsView: React.FC<Props> = ({
                                 </div>
 
                                 <div className="relative flex-1 sm:flex-none">
-                                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-[#ADB9C9]" size={16} />
+                                    <Search className="absolute left-2.5 sm:left-3 top-1/2 transform -translate-y-1/2 text-[#ADB9C9]" size={15} />
                                     <input
                                         type="text"
                                         placeholder={t.filter_placeholder}
                                         value={filterText}
                                         onChange={(e) => setFilterText(e.target.value)}
-                                        className="pl-9 pr-4 py-2 border border-[#ADB9C9] rounded-lg shadow-sm focus:ring-2 focus:ring-[#0081D5] focus:outline-none w-full sm:w-56 bg-white text-sm"
+                                        className="pl-8 sm:pl-9 pr-3 py-1.5 sm:py-2 border border-[#ADB9C9] rounded-lg shadow-sm focus:ring-2 focus:ring-[#0081D5] focus:outline-none w-full sm:w-48 lg:w-56 bg-white text-xs sm:text-sm"
                                     />
                                 </div>
 
                                 {onOpenWizard && (
                                     <button
                                         onClick={onOpenWizard}
-                                        className="px-3.5 py-2 bg-[#0081D5]/10 text-[#0081D5] border border-[#0081D5]/30 rounded-lg text-sm font-bold shadow-sm hover:bg-[#0081D5]/20 flex items-center gap-1.5 whitespace-nowrap"
+                                        className="hidden md:flex px-3.5 py-2 bg-[#0081D5]/10 text-[#0081D5] border border-[#0081D5]/30 rounded-lg text-xs lg:text-sm font-bold shadow-sm hover:bg-[#0081D5]/20 items-center gap-1.5 whitespace-nowrap"
                                     >
                                         <Wand2 size={15} /> {t.scheduling_wizard}
                                     </button>
@@ -647,9 +647,9 @@ export const ReportsView: React.FC<Props> = ({
 
                                 <button
                                     onClick={onAddClass}
-                                    className="px-4 py-2 bg-[#0081D5] text-white rounded-lg text-sm font-bold shadow-sm hover:bg-[#0081D5]/90 flex items-center gap-1.5 whitespace-nowrap"
+                                    className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#0081D5] text-white rounded-lg text-xs sm:text-sm font-bold shadow-sm hover:bg-[#0081D5]/90 flex items-center gap-1.5 whitespace-nowrap"
                                 >
-                                    <Plus size={16} /> {t.add_class}
+                                    <Plus size={15} /> {t.add_class}
                                 </button>
                             </>
                         )}

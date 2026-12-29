@@ -24,6 +24,7 @@ export interface Appointment {
     excludedDates: string[];
     additionalDates: string[];
     substituteDates: string[];
+    substituteTeachers?: Record<string, string>;
     isSubstitute?: boolean;
 }
 

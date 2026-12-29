@@ -211,6 +211,15 @@ export const Logic = {
         excludedDates: Array.isArray(raw.excludedDates) ? raw.excludedDates : [],
         additionalDates: Array.isArray(raw.additionalDates) ? raw.additionalDates : [],
         substituteDates: Array.isArray(raw.substituteDates) ? raw.substituteDates : [],
+        ...(raw.substituteTeachers && typeof raw.substituteTeachers === 'object'
+            ? {
+                substituteTeachers: Object.fromEntries(
+                    Object.entries(raw.substituteTeachers)
+                        .filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === 'string' && v.trim() !== '')
+                        .map(([k, v]) => [k, (v as string).trim()])
+                )
+            }
+            : {}),
         isSubstitute: Boolean(raw.isSubstitute),
     }),
 

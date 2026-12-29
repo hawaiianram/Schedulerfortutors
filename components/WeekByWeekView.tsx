@@ -17,8 +17,10 @@ import {
     RotateCcw,
     Flag,
     ArrowRightLeft,
-    Plane
+    Plane,
+    Send
 } from 'lucide-react';
+import { SubstituteModal } from './SubstituteModal';
 
 interface ScheduledEntry {
     appt: Appointment;
@@ -73,6 +75,7 @@ export const WeekByWeekView: React.FC<Props> = ({
     const locale = lang === 'ja' ? 'ja-JP' : 'en-US';
 
     const [quickAction, setQuickAction] = useState<{ dateStr: string; entry: ScheduledEntry; conflicts: Appointment[] } | null>(null);
+    const [subTarget, setSubTarget] = useState<{ appt: Appointment; dateStr: string } | null>(null);
     const [showSuggestionsStrip, setShowSuggestionsStrip] = useState(true);
 
     const nationalHolidays = useMemo(
@@ -465,17 +468,17 @@ export const WeekByWeekView: React.FC<Props> = ({
                         >
                             <ChevronLeft size={16} />
                         </button>
-                        <div className="px-3 py-1 text-xs sm:text-sm font-bold text-[#374355] whitespace-nowrap">
+                        <div className="px-2 sm:px-3 py-1 text-[11px] sm:text-xs lg:text-sm font-bold text-[#374355] whitespace-nowrap">
                             {t.week_label} {safeWeekIndex + 1}/{weeks.length}
-                            <span className="font-medium text-[#53657D] ml-2">{formatWeekRange()}</span>
+                            <span className="font-medium text-[#53657D] ml-1.5 sm:ml-2">{formatWeekRange()}</span>
                         </div>
                         <button
                             onClick={() => onWeekIndexChange(Math.min(weeks.length - 1, safeWeekIndex + 1))}
                             disabled={safeWeekIndex >= weeks.length - 1}
                             title={t.next_week}
-                            className="p-1.5 hover:bg-white text-[#374355] disabled:opacity-30 transition-colors"
+                            className="p-1 sm:p-1.5 hover:bg-white text-[#374355] disabled:opacity-30 transition-colors"
                         >
-                            <ChevronRight size={16} />
+                            <ChevronRight size={15} />
                         </button>
                     </div>
 
@@ -485,7 +488,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                             if (e.target.value !== '') onWeekIndexChange(Number(e.target.value));
                         }}
                         aria-label={t.jump_to_month}
-                        className="bg-white border border-[#ADB9C9] rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#53657D] hover:border-[#0081D5] cursor-pointer outline-none"
+                        className="hidden sm:block bg-white border border-[#ADB9C9] rounded-lg px-2 py-1 text-xs font-bold text-[#53657D] hover:border-[#0081D5] cursor-pointer outline-none"
                     >
                         <option value="">{t.jump_to_month}...</option>
                         {monthOptions.map(m => (
@@ -496,7 +499,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                     {todayInYear && (
                         <button
                             onClick={handleJumpToToday}
-                            className="px-2.5 py-1.5 text-xs font-bold text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 rounded-lg transition-colors"
+                            className="px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 rounded-lg transition-colors"
                         >
                             {t.today_btn}
                         </button>
@@ -505,15 +508,15 @@ export const WeekByWeekView: React.FC<Props> = ({
                     {conflictWeekIndices.length > 0 && (
                         <button
                             onClick={handleJumpToConflict}
-                            className="px-2.5 py-1.5 text-xs font-bold text-white bg-[#D1335B] hover:bg-[#D1335B]/90 rounded-lg flex items-center gap-1.5 shadow-sm transition-colors"
+                            className="px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-white bg-[#D1335B] hover:bg-[#D1335B]/90 rounded-lg flex items-center gap-1 shadow-sm transition-colors"
                         >
-                            <AlertTriangle size={13} />
-                            {t.jump_to_conflict} ({conflictWeekIndices.length})
+                            <AlertTriangle size={12} />
+                            <span className="hidden sm:inline">{t.jump_to_conflict}</span> ({conflictWeekIndices.length})
                         </button>
                     )}
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap text-xs font-bold">
+                <div className="hidden sm:flex items-center gap-2 flex-wrap text-xs font-bold">
                     <span className="px-2.5 py-1 rounded-full bg-[#EBEFF3] text-[#374355]">
                         {weekSummary.totalLessons} {t.lessons}
                     </span>
@@ -537,15 +540,15 @@ export const WeekByWeekView: React.FC<Props> = ({
 
             {/* Week Conflict Alert Strip */}
             {weekSummary.conflictSummaries.length > 0 && (
-                <div className="bg-[#D1335B]/10 border-b border-[#D1335B]/30 px-4 py-2 flex flex-wrap items-center gap-2 text-xs flex-shrink-0">
-                    <span className="font-bold text-[#D1335B] flex items-center gap-1 mr-1">
-                        <AlertTriangle size={14} /> {t.double_booked}:
+                <div className="bg-[#D1335B]/10 border-b border-[#D1335B]/30 px-2.5 sm:px-4 py-1.5 sm:py-2 flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs flex-shrink-0">
+                    <span className="font-bold text-[#D1335B] flex items-center gap-1 mr-1 whitespace-nowrap">
+                        <AlertTriangle size={13} /> {t.double_booked}:
                     </span>
                     {weekSummary.conflictSummaries.map((cs, idx) => (
                         <button
                             key={idx}
                             onClick={() => setQuickAction({ dateStr: cs.dateStr, entry: cs.firstEntry, conflicts: cs.conflicts })}
-                            className="bg-white border border-[#D1335B]/40 text-[#D1335B] hover:bg-[#D1335B] hover:text-white rounded px-2 py-0.5 font-bold transition-colors"
+                            className="bg-white border border-[#D1335B]/40 text-[#D1335B] hover:bg-[#D1335B] hover:text-white rounded px-2 py-0.5 font-bold transition-colors whitespace-nowrap"
                         >
                             {CONSTANTS.DAYS[cs.dayIndex]} {cs.dateStr.slice(5)}: {cs.text}
                         </button>
@@ -553,9 +556,9 @@ export const WeekByWeekView: React.FC<Props> = ({
                 </div>
             )}
 
-            {/* Under-Quota Open Slot Suggestions Strip */}
+            {/* Under-Quota Open Slot Suggestions Strip (desktop/tablet) */}
             {weekSummary.allSuggestions.length > 0 && showSuggestionsStrip && (
-                <div className="bg-[#03BD5B]/5 border-b border-dashed border-[#03BD5B]/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs flex-shrink-0">
+                <div className="hidden md:flex bg-[#03BD5B]/5 border-b border-dashed border-[#03BD5B]/40 px-4 py-2 flex-wrap items-center justify-between gap-2 text-xs flex-shrink-0">
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-[#028741] flex items-center gap-1">
                             <Sparkles size={13} /> {t.suggested_slot}:
@@ -594,17 +597,17 @@ export const WeekByWeekView: React.FC<Props> = ({
 
             {/* Main 7-Column Week Time Grid */}
             <div className="flex-1 overflow-auto relative">
-                <div className="flex min-w-[1000px] pb-20">
+                <div className="flex min-w-[680px] sm:min-w-[840px] lg:min-w-[1000px] pb-20">
                     {/* Time Ruler */}
-                    <div className="w-16 flex-shrink-0 bg-white border-r border-[#ADB9C9] sticky left-0 z-20">
+                    <div className="w-11 sm:w-14 lg:w-16 flex-shrink-0 bg-white border-r border-[#ADB9C9] sticky left-0 z-20">
                         <div className="h-14 border-b border-[#ADB9C9] bg-[#EBEFF3] sticky top-0 z-30 box-border"></div>
                         {Array.from({ length: CONSTANTS.END_HOUR - CONSTANTS.START_HOUR }).map((_, i) => (
                             <div
                                 key={i}
-                                className="border-t border-[#EBEFF3] text-xs text-[#8393A7] text-right pr-2 relative box-border first:border-t-0"
+                                className="border-t border-[#EBEFF3] text-[10px] sm:text-xs text-[#8393A7] text-right pr-1 sm:pr-2 relative box-border first:border-t-0"
                                 style={{ height: CONSTANTS.PIXELS_PER_HOUR }}
                             >
-                                <span className={`absolute right-2 ${i === 0 ? 'top-0.5' : 'top-0 transform -translate-y-1/2'}`}>
+                                <span className={`absolute right-1 sm:right-2 ${i === 0 ? 'top-0.5' : 'top-0 transform -translate-y-1/2'}`}>
                                     {Logic.formatTime(CONSTANTS.START_HOUR + i, 0)}
                                 </span>
                             </div>
@@ -769,7 +772,9 @@ export const WeekByWeekView: React.FC<Props> = ({
                                                         </span>
                                                     )}
                                                     {(isSub || appt.isSubstitute) && (
-                                                        <span className="bg-gray-600 text-white px-1 rounded text-[8px] font-bold">{t.sub}</span>
+                                                        <span className="bg-gray-600 text-white px-1 rounded text-[8px] font-bold truncate max-w-full">
+                                                            {appt.substituteTeachers?.[day.dateStr] ? `${t.sub_with_name} ${appt.substituteTeachers[day.dateStr]}` : t.sub}
+                                                        </span>
                                                     )}
                                                     {isExtra && (
                                                         <span className="bg-[#03BD5B] text-white px-1 rounded text-[8px] font-bold">{t.extra_badge}</span>
@@ -942,8 +947,17 @@ export const WeekByWeekView: React.FC<Props> = ({
                                 <Pencil size={15} /> {t.edit_class_details}
                             </button>
                             <button
+                                onClick={() => {
+                                    setSubTarget({ appt: quickAction.entry.appt, dateStr: quickAction.dateStr });
+                                    setQuickAction(null);
+                                }}
+                                className="w-full py-2.5 px-3 rounded-lg bg-[#374355] text-white text-sm font-bold hover:bg-[#2a3342] flex items-center justify-center gap-2 transition-colors"
+                            >
+                                <Send size={15} /> {t.sub_send_btn}
+                            </button>
+                            <button
                                 onClick={() => handleToggleSubstituteDate(quickAction.entry.appt, quickAction.dateStr)}
-                                className={`w-full py-2.5 px-3 rounded-lg text-sm font-bold flex items-center justify-center gap-2 border transition-colors ${quickAction.entry.isSub ? 'bg-[#374355] text-white border-[#374355]' : 'bg-[#EBEFF3] text-[#374355] border-[#ADB9C9] hover:bg-[#C9D3DF]'}`}
+                                className={`w-full py-2.5 px-3 rounded-lg text-sm font-bold flex items-center justify-center gap-2 border transition-colors ${quickAction.entry.isSub ? 'bg-[#374355]/15 text-[#374355] border-[#374355]/40' : 'bg-[#EBEFF3] text-[#374355] border-[#ADB9C9] hover:bg-[#C9D3DF]'}`}
                             >
                                 <UserCheck size={15} /> {t.toggle_sub_date} {quickAction.entry.isSub ? `(${t.sub})` : ''}
                             </button>
@@ -956,6 +970,19 @@ export const WeekByWeekView: React.FC<Props> = ({
                         </div>
                     </div>
                 </div>
+            )}
+
+            {subTarget && (
+                <SubstituteModal
+                    appt={subTarget.appt}
+                    dateStr={subTarget.dateStr}
+                    onSave={(updated, msg) => {
+                        onUpdateAppt(updated);
+                        if (msg) onShowToast(msg);
+                    }}
+                    onClose={() => setSubTarget(null)}
+                    lang={lang}
+                />
             )}
         </div>
     );
