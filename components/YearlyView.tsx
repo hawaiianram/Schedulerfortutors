@@ -70,6 +70,7 @@ export const YearlyView: React.FC<Props> = ({
 }) => {
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
     const [subTarget, setSubTarget] = useState<{ appt: Appointment; dateStr: string } | null>(null);
+    const [subNameDrafts, setSubNameDrafts] = useState<Record<string, string>>({});
     const [showQuickEventForm, setShowQuickEventForm] = useState(false);
     const [quickEventTitle, setQuickEventTitle] = useState('');
     const [quickEventEndDate, setQuickEventEndDate] = useState('');
@@ -112,8 +113,14 @@ export const YearlyView: React.FC<Props> = ({
             setShowQuickEventForm(false);
             setQuickEventTitle('');
             setQuickEventNotes('');
+            const drafts: Record<string, string> = {};
+            appointments.forEach(a => {
+                drafts[a.id] = a.substituteTeachers?.[selectedDate] || '';
+            });
+            setSubNameDrafts(drafts);
         }
-    }, [selectedDate, personalHolidays]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedDate]);
 
     const yearLabel = Logic.formatAcademicYear(academicYearStart);
 
@@ -283,6 +290,29 @@ export const YearlyView: React.FC<Props> = ({
         () => new Set(filteredAppointments.map(a => a.id)),
         [filteredAppointments]
     );
+
+    const subEntriesByDate = useMemo(() => {
+        const map = new Map<string, { title: string; name: string }[]>();
+        const list = hasActiveFilter ? filteredAppointments : appointments;
+        list.forEach(appt => {
+            const subDates = appt.substituteDates || [];
+            subDates.forEach(dateStr => {
+                if (effectiveHolidays[dateStr]) return;
+                if (appt.excludedDates && appt.excludedDates.includes(dateStr)) return;
+                const isScheduled =
+                    Logic.isStandardLessonDay(appt, dateStr, effectiveHolidays, academicYearStart) ||
+                    (appt.additionalDates && appt.additionalDates.includes(dateStr));
+                if (!isScheduled) return;
+                const existing = map.get(dateStr) || [];
+                existing.push({
+                    title: appt.title || t.new_lesson,
+                    name: appt.substituteTeachers?.[dateStr] || ''
+                });
+                map.set(dateStr, existing);
+            });
+        });
+        return map;
+    }, [appointments, filteredAppointments, hasActiveFilter, effectiveHolidays, academicYearStart, t.new_lesson]);
 
     const sortAppointments = (list: Appointment[]) => {
         return [...list].sort((a, b) => {
@@ -455,10 +485,35 @@ export const YearlyView: React.FC<Props> = ({
 
     const toggleSubstitute = (appt: Appointment, dateStr: string) => {
         const currentSubs = appt.substituteDates || [];
-        const newSubs = currentSubs.includes(dateStr)
+        const removing = currentSubs.includes(dateStr);
+        const newSubs = removing
             ? currentSubs.filter(d => d !== dateStr)
             : [...currentSubs, dateStr];
-        onUpdateAppt({ ...appt, substituteDates: newSubs });
+        const nextTeachers: Record<string, string> = { ...(appt.substituteTeachers || {}) };
+        if (removing) {
+            delete nextTeachers[dateStr];
+        }
+        onUpdateAppt({
+            ...appt,
+            substituteDates: newSubs,
+            substituteTeachers: Object.keys(nextTeachers).length > 0 ? nextTeachers : undefined
+        });
+    };
+
+    const handleSaveSubName = (appt: Appointment, dateStr: string) => {
+        const trimmed = (subNameDrafts[appt.id] || '').trim();
+        const nextSubs = Array.from(new Set([...(appt.substituteDates || []), dateStr])).sort();
+        const nextTeachers: Record<string, string> = { ...(appt.substituteTeachers || {}) };
+        if (trimmed) {
+            nextTeachers[dateStr] = trimmed;
+        } else {
+            delete nextTeachers[dateStr];
+        }
+        onUpdateAppt({
+            ...appt,
+            substituteDates: nextSubs,
+            substituteTeachers: Object.keys(nextTeachers).length > 0 ? nextTeachers : undefined
+        });
     };
 
     const selectedDateObj = selectedDate ? Logic.parseLocalDate(selectedDate) : null;
@@ -481,6 +536,7 @@ export const YearlyView: React.FC<Props> = ({
                         <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#00897B] rounded"></span> {t.travel_legend}</div>
                         <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#5E35B1] rounded"></span> {t.no_lesson_event_legend}</div>
                         <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#F59E0B] rounded-full"></span> {t.special_event_legend}</div>
+                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#4F46E5] rounded-full ring-1 ring-white"></span> {t.sub_dispatched_legend}</div>
                         <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 border-b-4 border-[#0081D5] bg-white"></span> {t.lesson_day}</div>
                         <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#D1335B] rounded"></span> {t.conflict}</div>
                     </div>
@@ -724,10 +780,13 @@ export const YearlyView: React.FC<Props> = ({
                                             const styles = getDayStyles(dateStr, date);
                                             const dayEvents = eventsByDate.get(dateStr) || [];
                                             const hasInfoDot = dayEvents.some(e => !e.blocksLessons);
+                                            const subEntries = subEntriesByDate.get(dateStr) || [];
+                                            const hasSubDot = subEntries.length > 0;
                                             const tooltipParts = [
                                                 nationalHolidays[dateStr],
                                                 personalHolidays[dateStr],
-                                                ...dayEvents.map(e => e.title)
+                                                ...dayEvents.map(e => e.title),
+                                                ...subEntries.map(s => s.name ? `${t.sub_with_name} ${s.name} (${s.title})` : `${t.sub_dispatched_legend} (${s.title})`)
                                             ].filter(Boolean);
                                             return (
                                                 <div
@@ -738,6 +797,9 @@ export const YearlyView: React.FC<Props> = ({
                                                     title={tooltipParts.length > 0 ? tooltipParts.join(' • ') : dateStr}
                                                 >
                                                     {i + 1}
+                                                    {hasSubDot && (
+                                                        <span className="absolute top-0.5 left-0.5 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#4F46E5] ring-1 ring-white" />
+                                                    )}
                                                     {hasInfoDot && (
                                                         <span className="absolute top-0.5 right-0.5 w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-[#F59E0B]" />
                                                     )}
@@ -1103,6 +1165,31 @@ export const YearlyView: React.FC<Props> = ({
                                                         </button>
                                                     </div>
                                                 </div>
+                                                {isScheduled && isSub && (
+                                                    <form
+                                                        onSubmit={(e) => {
+                                                            e.preventDefault();
+                                                            handleSaveSubName(appt, selectedDate);
+                                                        }}
+                                                        className="flex items-center gap-1.5 pt-1.5 border-t border-[#EBEFF3]"
+                                                    >
+                                                        <span className="w-2 h-2 rounded-full bg-[#4F46E5] flex-shrink-0" />
+                                                        <input
+                                                            type="text"
+                                                            value={subNameDrafts[appt.id] ?? ''}
+                                                            onChange={(e) => setSubNameDrafts(prev => ({ ...prev, [appt.id]: e.target.value }))}
+                                                            placeholder={t.sub_name_placeholder}
+                                                            aria-label={t.sub_name_label}
+                                                            className="flex-1 min-w-0 px-2.5 py-1 text-xs border border-[#ADB9C9] rounded-md bg-white text-[#374355] focus:ring-2 focus:ring-[#4F46E5] outline-none"
+                                                        />
+                                                        <button
+                                                            type="submit"
+                                                            className="px-2.5 py-1 text-[11px] font-bold bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-md transition-colors whitespace-nowrap"
+                                                        >
+                                                            {t.save}
+                                                        </button>
+                                                    </form>
+                                                )}
                                                 {isClashing && (
                                                     <div className="text-[10px] text-[#D1335B] font-bold bg-[#D1335B]/10 p-1 rounded text-center">
                                                         {t.conflict_det}
