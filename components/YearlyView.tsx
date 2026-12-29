@@ -464,8 +464,8 @@ export const YearlyView: React.FC<Props> = ({
         : [];
 
     return (
-        <div className="p-4 md:p-8 bg-[#EBEFF3] min-h-full overflow-y-auto">
-            <div className="max-w-[1920px] mx-auto">
+        <div className="flex-1 min-h-0 p-4 md:p-8 bg-[#EBEFF3] overflow-y-auto">
+            <div className="max-w-[1920px] mx-auto pb-16">
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-4">
                     <div>
                         <h2 className="text-2xl font-bold text-[#374355]">{t.acad_cal} {yearLabel}</h2>

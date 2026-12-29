@@ -4,7 +4,6 @@ import { AcademicYearData, Language, SchedulerStore } from '../types';
 import { CONSTANTS } from '../constants';
 import {
     googleSignIn,
-    googleSignOut,
     clearAccessToken
 } from '../utils/googleAuth';
 import {
@@ -54,6 +53,7 @@ interface Props {
     token: string | null;
     isCheckingAuth: boolean;
     needsAuth: boolean;
+    isPostLoginPrompt?: boolean;
     syncStatus: SyncStatus;
     syncError: string | null;
     onAuthChange: (user: User | null, token: string | null) => void;
@@ -100,6 +100,7 @@ export const GoogleSheetsModal: React.FC<Props> = ({
     token,
     isCheckingAuth,
     needsAuth,
+    isPostLoginPrompt = false,
     syncStatus,
     syncError,
     onAuthChange,
@@ -181,10 +182,10 @@ export const GoogleSheetsModal: React.FC<Props> = ({
         }
     };
 
-    const handleSignOut = async () => {
-        await googleSignOut();
+    const handleSignOut = () => {
+        clearAccessToken();
         setSheetMeta(null);
-        setStatusMsg(null);
+        setStatusMsg(t.sheets_session_disconnect_note);
         setErrorMsg(null);
         onAuthChange(null, null);
     };
@@ -412,8 +413,12 @@ export const GoogleSheetsModal: React.FC<Props> = ({
                                 <FileSpreadsheet size={34} />
                             </div>
                             <div className="max-w-md space-y-2">
-                                <h3 className="text-lg font-bold text-[#374355]">{t.sheets_title}</h3>
-                                <p className="text-sm text-[#53657D] leading-relaxed">{t.sheets_connect_desc}</p>
+                                <h3 className="text-lg font-bold text-[#374355]">
+                                    {isPostLoginPrompt ? t.sheets_prompt_title : t.sheets_title}
+                                </h3>
+                                <p className="text-sm text-[#53657D] leading-relaxed">
+                                    {isPostLoginPrompt ? t.sheets_prompt_desc : t.sheets_connect_desc}
+                                </p>
                                 {linkedSheet && (
                                     <p className="text-xs font-bold text-[#0F9D58] bg-[#0F9D58]/10 px-3 py-1.5 rounded-lg inline-block">
                                         {t.sheets_linked_label}: {linkedSheet.title}
@@ -444,6 +449,16 @@ export const GoogleSheetsModal: React.FC<Props> = ({
                                 </svg>
                                 <span>{isLoggingIn ? t.sheets_signing_in : t.sheets_sign_in_btn}</span>
                             </button>
+
+                            {isPostLoginPrompt && (
+                                <button
+                                    type="button"
+                                    onClick={onClose}
+                                    className="text-xs font-bold text-[#53657D] hover:text-[#374355] hover:underline"
+                                >
+                                    {t.sheets_prompt_skip}
+                                </button>
+                            )}
 
                             <div className="w-full text-left bg-[#EBEFF3]/60 border border-[#ADB9C9] rounded-xl p-4 space-y-2 text-xs text-[#53657D]">
                                 <div className="font-bold text-[#374355] uppercase tracking-wide">{t.sheets_tabs_info}</div>

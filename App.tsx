@@ -12,7 +12,8 @@ import { Logic } from './utils/helpers';
 import { DayColumn } from './components/DayColumn';
 import type { LinkedSheetInfo, SyncStatus } from './components/GoogleSheetsModal';
 import { User } from 'firebase/auth';
-import { initGoogleAuth, clearAccessToken } from './utils/googleAuth';
+import { initGoogleAuth, clearAccessToken, appSignOut } from './utils/googleAuth';
+import { AuthGate } from './components/AuthGate';
 import {
     computeSyncFingerprint,
     fetchSpreadsheetMetadata,
@@ -39,7 +40,8 @@ import {
     RotateCcw,
     Keyboard,
     X,
-    Loader2
+    Loader2,
+    Lock
 } from 'lucide-react';
 import { initialData } from './data';
 
@@ -171,6 +173,7 @@ const Header = ({
     onOpenSheets,
     onJumpToConflict,
     onOpenShortcuts,
+    onLock,
     isSheetLinked,
     syncStatus,
     lang,
@@ -189,6 +192,7 @@ const Header = ({
     onOpenSheets: () => void;
     onJumpToConflict: () => void;
     onOpenShortcuts: () => void;
+    onLock: () => void;
     isSheetLinked: boolean;
     syncStatus: SyncStatus;
     lang: Language;
@@ -298,6 +302,16 @@ const Header = ({
                 <button onClick={() => setCurrentView('Reports')} className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm shadow-sm hover:bg-gray-50 ${currentView === 'Reports' ? 'bg-[#374355] text-white hover:bg-[#3D4D65]' : 'bg-white text-[#374355] border border-[#ADB9C9]'}`}>
                     <FileSpreadsheet size={14} /> {t.reports}
                 </button>
+
+                <button
+                    type="button"
+                    onClick={onLock}
+                    title={t.auth_lock_title}
+                    aria-label={t.auth_lock_btn}
+                    className="p-2 text-[#53657D] hover:text-[#D1335B] hover:bg-[#D1335B]/10 rounded-lg transition-colors"
+                >
+                    <Lock size={17} />
+                </button>
             </div>
         </header>
     );
@@ -338,13 +352,16 @@ export default function App() {
         Logic.migrateTemplate(safeStorageGet(TEMPLATE_KEY))
     );
 
-    // Google Auth & Two-Way Sync state (token lives strictly in memory)
+    // App password access + Google Sheets OAuth & Two-Way Sync state (Sheets token lives strictly in memory)
+    const [appUser, setAppUser] = useState<User | null>(null);
     const [googleUser, setGoogleUser] = useState<User | null>(null);
     const [googleToken, setGoogleToken] = useState<string | null>(null);
     const [isCheckingAuth, setIsCheckingAuth] = useState(true);
     const [needsAuth, setNeedsAuth] = useState(true);
+    const [isPostLoginSheetsPrompt, setIsPostLoginSheetsPrompt] = useState(false);
     const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
     const [syncError, setSyncError] = useState<string | null>(null);
+    const hasPromptedSheetsRef = useRef(false);
 
     const syncInFlightRef = useRef(false);
     const skipNextAutoPushRef = useRef(false);
@@ -387,25 +404,64 @@ export default function App() {
     }, []);
 
     useEffect(() => {
-        const unsubscribe = initGoogleAuth(
-            (signedInUser, accessToken) => {
-                setGoogleUser(signedInUser);
-                setGoogleToken(accessToken);
-                setNeedsAuth(false);
-                setIsCheckingAuth(false);
-            },
-            () => {
-                setGoogleUser(null);
-                setGoogleToken(null);
-                setNeedsAuth(true);
-                setIsCheckingAuth(false);
+        const unsubscribe = initGoogleAuth(({ appUser: signedInAppUser, sheetsUser, accessToken }) => {
+            setAppUser(signedInAppUser);
+            setGoogleUser(sheetsUser);
+            setGoogleToken(accessToken);
+            setNeedsAuth(!accessToken);
+            setIsCheckingAuth(false);
+
+            if (!signedInAppUser) {
+                hasPromptedSheetsRef.current = false;
+                setIsPostLoginSheetsPrompt(false);
+                setIsSheetsModalOpen(false);
+                setSyncStatus('idle');
+                return;
+            }
+
+            if (accessToken) {
+                setSyncError(null);
+                setSyncStatus(prev => (prev === 'needs_auth' ? 'idle' : prev));
+            } else {
                 if (linkedSheetRef.current?.autoSync) {
                     setSyncStatus('needs_auth');
                 }
+                if (!hasPromptedSheetsRef.current) {
+                    hasPromptedSheetsRef.current = true;
+                    setIsPostLoginSheetsPrompt(true);
+                    setIsSheetsModalOpen(true);
+                }
             }
-        );
+        });
         return unsubscribe;
     }, []);
+
+    const handleUnlocked = (user: User) => {
+        setAppUser(user);
+        setIsCheckingAuth(false);
+        setNeedsAuth(true);
+        hasPromptedSheetsRef.current = true;
+        setIsPostLoginSheetsPrompt(true);
+        setIsSheetsModalOpen(true);
+    };
+
+    const handleLockApp = async () => {
+        try {
+            await appSignOut();
+        } catch {
+            clearAccessToken();
+        }
+        hasPromptedSheetsRef.current = false;
+        setAppUser(null);
+        setGoogleUser(null);
+        setGoogleToken(null);
+        setNeedsAuth(true);
+        setIsPostLoginSheetsPrompt(false);
+        setIsSheetsModalOpen(false);
+        setPrintingAppts(null);
+        setSyncStatus('idle');
+        setSyncError(null);
+    };
 
     const handleGoogleAuthChange = (u: User | null, tok: string | null) => {
         setGoogleUser(u);
@@ -415,6 +471,7 @@ export default function App() {
             setSyncStatus(linkedSheetRef.current?.autoSync ? 'needs_auth' : 'idle');
         } else {
             setSyncError(null);
+            setIsPostLoginSheetsPrompt(false);
             if (syncStatus === 'needs_auth') setSyncStatus('idle');
         }
     };
@@ -1046,8 +1103,9 @@ export default function App() {
         setCurrentView('Planner');
     };
 
-    // Global keyboard shortcuts (disabled when typing in form fields)
+    // Global keyboard shortcuts (disabled when locked or typing in form fields)
     useEffect(() => {
+        if (!appUser) return;
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             const target = e.target as HTMLElement | null;
@@ -1058,7 +1116,7 @@ export default function App() {
                 if (isShortcutsOpen) setIsShortcutsOpen(false);
                 else if (isModalOpen) setIsModalOpen(false);
                 else if (isWizardOpen) { setIsWizardOpen(false); setWizardTargetAppt(null); }
-                else if (isSheetsModalOpen) setIsSheetsModalOpen(false);
+                else if (isSheetsModalOpen) { setIsSheetsModalOpen(false); setIsPostLoginSheetsPrompt(false); }
                 else if (isRolloverModalOpen) setIsRolloverModalOpen(false);
                 else if (isClearModalOpen) setIsClearModalOpen(false);
                 return;
@@ -1106,6 +1164,7 @@ export default function App() {
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [
+        appUser,
         activeYear,
         currentView,
         plannerMode,
@@ -1204,6 +1263,21 @@ export default function App() {
         setIsClearModalOpen(false);
     };
 
+    const t = CONSTANTS.TRANSLATIONS[lang];
+
+    if (isCheckingAuth) {
+        return (
+            <div className="min-h-screen w-full bg-[#EBEFF3] flex flex-col items-center justify-center gap-3 text-[#53657D]">
+                <Loader2 size={28} className="animate-spin text-[#0081D5]" />
+                <span className="text-sm font-medium">{t.auth_checking}</span>
+            </div>
+        );
+    }
+
+    if (!appUser) {
+        return <AuthGate lang={lang} setLang={setLang} onUnlocked={handleUnlocked} />;
+    }
+
     if (printingAppts) {
         return (
             <Suspense fallback={<ViewFallback />}>
@@ -1219,7 +1293,6 @@ export default function App() {
         );
     }
 
-    const t = CONSTANTS.TRANSLATIONS[lang];
     const previousYear = availableYears.filter(y => y < activeYear).slice(-1)[0] ?? activeYear - 1;
 
     return (
@@ -1235,9 +1308,10 @@ export default function App() {
                 onBackup={handleBackup}
                 onRestore={handleRestore}
                 onClear={() => setIsClearModalOpen(true)}
-                onOpenSheets={() => setIsSheetsModalOpen(true)}
+                onOpenSheets={() => { setIsPostLoginSheetsPrompt(false); setIsSheetsModalOpen(true); }}
                 onJumpToConflict={handleJumpToFirstConflict}
                 onOpenShortcuts={() => setIsShortcutsOpen(true)}
+                onLock={handleLockApp}
                 isSheetLinked={Boolean(linkedSheet)}
                 syncStatus={syncStatus}
                 lang={lang}
@@ -1505,6 +1579,7 @@ export default function App() {
                         token={googleToken}
                         isCheckingAuth={isCheckingAuth}
                         needsAuth={needsAuth}
+                        isPostLoginPrompt={isPostLoginSheetsPrompt}
                         syncStatus={syncStatus}
                         syncError={syncError}
                         onAuthChange={handleGoogleAuthChange}
@@ -1513,7 +1588,7 @@ export default function App() {
                         onRunTwoWaySync={runTwoWaySync}
                         onMarkSynced={() => { setSyncStatus('synced'); setSyncError(null); }}
                         onShowToast={showToast}
-                        onClose={() => setIsSheetsModalOpen(false)}
+                        onClose={() => { setIsSheetsModalOpen(false); setIsPostLoginSheetsPrompt(false); }}
                         lang={lang}
                     />
                 )}
