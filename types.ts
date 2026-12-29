@@ -38,6 +38,18 @@ export interface PersonalHolidays {
     [dateStr: string]: string;
 }
 
+export type CalendarEventCategory = 'travel' | 'event' | 'no_lesson';
+
+export interface CalendarEvent {
+    id: string;
+    title: string;
+    startDate: string; // YYYY-MM-DD
+    endDate: string;   // YYYY-MM-DD (>= startDate)
+    blocksLessons: boolean;
+    category: CalendarEventCategory;
+    notes?: string;
+}
+
 export interface AnnualDate {
     date: Date;
     lessonNum: number;
@@ -47,6 +59,7 @@ export interface AnnualDate {
 export interface AcademicYearData {
     appointments: Appointment[];
     personalHolidays: PersonalHolidays;
+    events?: CalendarEvent[];
 }
 
 export interface SchedulerStore {

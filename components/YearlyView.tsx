@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { CONSTANTS } from '../constants';
-import { Appointment, PersonalHolidays, Language } from '../types';
+import { Appointment, PersonalHolidays, CalendarEvent, CalendarEventCategory, Language } from '../types';
 import { Logic } from '../utils/helpers';
 import {
     X,
@@ -18,7 +18,11 @@ import {
     MapPin,
     ArrowUpDown,
     RotateCcw,
-    Tag
+    Tag,
+    Plane,
+    Sparkles,
+    CalendarOff,
+    Trash2
 } from 'lucide-react';
 
 type SortOption =
@@ -37,7 +41,11 @@ type FrequencyFilter = 'all' | 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly';
 
 interface Props {
     personalHolidays: PersonalHolidays;
+    events?: CalendarEvent[];
     onToggleHoliday: (date: string) => void;
+    onEditHolidayLabel?: (date: string, label: string) => void;
+    onUpsertEvent?: (event: CalendarEvent) => void;
+    onDeleteEvent?: (id: string) => void;
     appointments: Appointment[];
     onUpdateAppt: (appt: Appointment) => void;
     academicYearStart: number;
@@ -46,9 +54,26 @@ interface Props {
 }
 
 export const YearlyView: React.FC<Props> = ({
-    personalHolidays, onToggleHoliday, appointments, onUpdateAppt, academicYearStart, onOpenRollover, lang
+    personalHolidays,
+    events = [],
+    onToggleHoliday,
+    onEditHolidayLabel,
+    onUpsertEvent,
+    onDeleteEvent,
+    appointments,
+    onUpdateAppt,
+    academicYearStart,
+    onOpenRollover,
+    lang
 }) => {
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
+    const [showQuickEventForm, setShowQuickEventForm] = useState(false);
+    const [quickEventTitle, setQuickEventTitle] = useState('');
+    const [quickEventEndDate, setQuickEventEndDate] = useState('');
+    const [quickEventCategory, setQuickEventCategory] = useState<CalendarEventCategory>('travel');
+    const [quickEventBlocks, setQuickEventBlocks] = useState(true);
+    const [quickEventNotes, setQuickEventNotes] = useState('');
+    const [holidayLabelDraft, setHolidayLabelDraft] = useState('');
     const [selectedFilters, setSelectedFilters] = useState<string[]>([]);
     const [isFilterOpen, setIsFilterOpen] = useState(false);
     const [searchText, setSearchText] = useState('');
@@ -66,6 +91,26 @@ export const YearlyView: React.FC<Props> = ({
         () => Logic.getAcademicYearHolidays(academicYearStart),
         [academicYearStart]
     );
+
+    const effectiveHolidays = useMemo(
+        () => Logic.getEffectiveHolidays(personalHolidays, events),
+        [personalHolidays, events]
+    );
+
+    const eventsByDate = useMemo(
+        () => Logic.getEventsByDateMap(events),
+        [events]
+    );
+
+    useEffect(() => {
+        if (selectedDate) {
+            setHolidayLabelDraft(personalHolidays[selectedDate] || '');
+            setQuickEventEndDate(selectedDate);
+            setShowQuickEventForm(false);
+            setQuickEventTitle('');
+            setQuickEventNotes('');
+        }
+    }, [selectedDate, personalHolidays]);
 
     const yearLabel = Logic.formatAcademicYear(academicYearStart);
 
@@ -166,10 +211,10 @@ export const YearlyView: React.FC<Props> = ({
     const scheduledCounts = useMemo(() => {
         const map = new Map<string, number>();
         appointments.forEach(appt => {
-            map.set(appt.id, Logic.getAnnualLessonDates(appt, personalHolidays, academicYearStart).length);
+            map.set(appt.id, Logic.getAnnualLessonDates(appt, effectiveHolidays, academicYearStart).length);
         });
         return map;
-    }, [appointments, personalHolidays, academicYearStart]);
+    }, [appointments, effectiveHolidays, academicYearStart]);
 
     const hasActiveFilter =
         selectedFilters.length > 0 ||
@@ -305,7 +350,7 @@ export const YearlyView: React.FC<Props> = ({
 
     const getDayInfo = (dateStr: string) => {
         const activeLessons = appointments.filter(a => {
-            const isStandard = Logic.isStandardLessonDay(a, dateStr, personalHolidays, academicYearStart);
+            const isStandard = Logic.isStandardLessonDay(a, dateStr, effectiveHolidays, academicYearStart);
             const isAdded = a.additionalDates && a.additionalDates.includes(dateStr);
             return isStandard || isAdded;
         });
@@ -337,7 +382,15 @@ export const YearlyView: React.FC<Props> = ({
     const getDayStyles = (dateStr: string, date: Date) => {
         const isHoliday = nationalHolidays[dateStr];
         const isPersonal = personalHolidays[dateStr];
+        const dayEvents = eventsByDate.get(dateStr) || [];
+        const blockingEvent = dayEvents.find(e => e.blocksLessons);
 
+        if (blockingEvent) {
+            const evStyle = Logic.getEventCategoryStyle(blockingEvent.category);
+            return {
+                className: `${evStyle.bg} text-white font-bold cursor-pointer hover:opacity-90 shadow-xs`
+            };
+        }
         if (isPersonal) return { className: 'bg-[#374355] text-white cursor-pointer hover:bg-[#53657D]' };
         if (isHoliday) return { className: 'bg-[#D1335B]/10 text-[#D1335B] font-bold cursor-default' };
 
@@ -357,14 +410,21 @@ export const YearlyView: React.FC<Props> = ({
 
         if (hasConflict) return { className: 'bg-[#D1335B] text-white font-bold animate-pulse cursor-pointer shadow-sm ring-2 ring-[#D1335B]/50' };
 
+        const hasInfoEvent = dayEvents.length > 0;
+
         if (displayLessons.length > 0) {
             const appt = displayLessons[0];
             const color = Logic.getApptColor(appt);
 
             return {
-                className: `font-bold cursor-pointer hover:bg-gray-50 border-b-4 ${isSummer ? 'bg-[#FF9947]/5' : ''}`,
+                className: `font-bold cursor-pointer hover:bg-gray-50 border-b-4 ${hasInfoEvent ? 'ring-2 ring-[#F59E0B]/70 ring-inset bg-[#F59E0B]/10' : (isSummer ? 'bg-[#FF9947]/5' : '')}`,
                 style: { color: color.hex, borderColor: color.hex }
             };
+        }
+
+        if (hasInfoEvent) {
+            const evStyle = Logic.getEventCategoryStyle(dayEvents[0].category);
+            return { className: `${evStyle.softBg} ${evStyle.text} font-bold cursor-pointer ring-1 ${evStyle.border}` };
         }
 
         if (isSummer) return { className: 'bg-[#FF9947]/10 text-[#FF9947]' };
@@ -373,7 +433,7 @@ export const YearlyView: React.FC<Props> = ({
     };
 
     const toggleLessonStatus = (appt: Appointment, dateStr: string) => {
-        const naturallyScheduled = Logic.isStandardLessonDay(appt, dateStr, personalHolidays, academicYearStart, true);
+        const naturallyScheduled = Logic.isStandardLessonDay(appt, dateStr, effectiveHolidays, academicYearStart, true);
 
         if (naturallyScheduled) {
             const currentExclusions = appt.excludedDates || [];
@@ -412,11 +472,14 @@ export const YearlyView: React.FC<Props> = ({
                         <p className="text-[#8393A7] text-sm">{t.manage_hint}</p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-[#53657D]">
-                        <div className="flex items-center gap-2"><span className="w-4 h-4 bg-[#D1335B]/20 rounded"></span> {t.nat_holiday}</div>
-                        <div className="flex items-center gap-2"><span className="w-4 h-4 bg-[#374355] rounded"></span> {t.pers_holiday}</div>
-                        <div className="flex items-center gap-2"><span className="w-4 h-4 border-b-4 border-[#0081D5] bg-white"></span> {t.lesson_day}</div>
-                        <div className="flex items-center gap-2"><span className="w-4 h-4 bg-[#D1335B] rounded"></span> {t.conflict}</div>
+                    <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#53657D]">
+                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#D1335B]/20 rounded"></span> {t.nat_holiday}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#374355] rounded"></span> {t.pers_holiday}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#00897B] rounded"></span> {t.travel_legend}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#5E35B1] rounded"></span> {t.no_lesson_event_legend}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#F59E0B] rounded-full"></span> {t.special_event_legend}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 border-b-4 border-[#0081D5] bg-white"></span> {t.lesson_day}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 bg-[#D1335B] rounded"></span> {t.conflict}</div>
                     </div>
                 </div>
 
@@ -656,15 +719,25 @@ export const YearlyView: React.FC<Props> = ({
                                             const date = new Date(year, month, i + 1);
                                             const dateStr = Logic.formatDateStr(date);
                                             const styles = getDayStyles(dateStr, date);
+                                            const dayEvents = eventsByDate.get(dateStr) || [];
+                                            const hasInfoDot = dayEvents.some(e => !e.blocksLessons);
+                                            const tooltipParts = [
+                                                nationalHolidays[dateStr],
+                                                personalHolidays[dateStr],
+                                                ...dayEvents.map(e => e.title)
+                                            ].filter(Boolean);
                                             return (
                                                 <div
                                                     key={i}
                                                     onClick={() => setSelectedDate(dateStr)}
-                                                    className={`aspect-square flex items-center justify-center rounded transition-colors text-xs ${styles.className}`}
+                                                    className={`relative aspect-square flex items-center justify-center rounded transition-colors text-xs ${styles.className}`}
                                                     style={styles.style}
-                                                    title={nationalHolidays[dateStr] || personalHolidays[dateStr] || dateStr}
+                                                    title={tooltipParts.length > 0 ? tooltipParts.join(' • ') : dateStr}
                                                 >
                                                     {i + 1}
+                                                    {hasInfoDot && (
+                                                        <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />
+                                                    )}
                                                 </div>
                                             );
                                         })}
@@ -762,31 +835,190 @@ export const YearlyView: React.FC<Props> = ({
                         </div>
 
                         {/* Global Holiday Toggle */}
-                        <div className="bg-[#EBEFF3] p-4 rounded-lg mb-6 flex items-center justify-between border border-[#ADB9C9]">
-                            <div className="flex items-center gap-3">
-                                <div className={`w-10 h-10 rounded-full flex items-center justify-center ${personalHolidays[selectedDate] ? 'bg-[#374355] text-white' : 'bg-[#C9D3DF] text-white'}`}>
-                                    <Calendar size={20} />
+                        <div className="bg-[#EBEFF3] p-3.5 rounded-lg mb-4 space-y-2.5 border border-[#ADB9C9]">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${personalHolidays[selectedDate] ? 'bg-[#374355] text-white' : 'bg-[#C9D3DF] text-white'}`}>
+                                        <Calendar size={18} />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <div className="font-bold text-sm text-[#374355]">{t.pers_holiday}</div>
+                                        <div className="text-[11px] text-[#8393A7]">{t.cancels_all}</div>
+                                    </div>
                                 </div>
-                                <div>
-                                    <div className="font-bold text-sm text-[#374355]">{t.pers_holiday}</div>
-                                    <div className="text-xs text-[#8393A7]">{t.cancels_all}</div>
-                                </div>
+                                <button
+                                    onClick={() => onToggleHoliday(selectedDate)}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${personalHolidays[selectedDate] ? 'bg-[#D1335B]/10 text-[#D1335B]' : 'bg-white border text-[#53657D] hover:bg-[#EBEFF3]'}`}
+                                >
+                                    {personalHolidays[selectedDate] ? t.remove_hol : t.set_hol}
+                                </button>
                             </div>
-                            <button
-                                onClick={() => onToggleHoliday(selectedDate)}
-                                className={`px-4 py-2 rounded-lg text-sm font-bold transition-colors ${personalHolidays[selectedDate] ? 'bg-[#D1335B]/10 text-[#D1335B]' : 'bg-white border text-[#53657D] hover:bg-[#EBEFF3]'}`}
-                            >
-                                {personalHolidays[selectedDate] ? t.remove_hol : t.set_hol}
-                            </button>
+                            {personalHolidays[selectedDate] && onEditHolidayLabel && (
+                                <div className="flex gap-1.5">
+                                    <input
+                                        type="text"
+                                        value={holidayLabelDraft}
+                                        onChange={e => setHolidayLabelDraft(e.target.value)}
+                                        placeholder={t.holiday_label_placeholder}
+                                        className="flex-1 px-2.5 py-1.5 text-xs border border-[#ADB9C9] rounded-lg bg-white text-[#374355] outline-none focus:ring-2 focus:ring-[#0081D5]"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => onEditHolidayLabel(selectedDate, holidayLabelDraft.trim() || 'Personal Holiday')}
+                                        className="px-3 py-1.5 text-xs font-bold bg-[#374355] text-white rounded-lg hover:bg-[#53657D] whitespace-nowrap"
+                                    >
+                                        {t.save_label}
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Events on this date + Quick Add Event / Range */}
+                        <div className="mb-4 space-y-2">
+                            {(eventsByDate.get(selectedDate) || []).map(ev => {
+                                const st = Logic.getEventCategoryStyle(ev.category);
+                                const IconComp = ev.category === 'travel' ? Plane : (ev.category === 'event' ? Sparkles : CalendarOff);
+                                return (
+                                    <div key={ev.id} className={`p-2.5 rounded-lg border flex items-start justify-between gap-2 ${st.softBg} ${st.border}`}>
+                                        <div className="flex items-start gap-2 min-w-0">
+                                            <IconComp size={15} className={`mt-0.5 flex-shrink-0 ${st.text}`} />
+                                            <div className="min-w-0">
+                                                <div className={`text-xs font-bold ${st.text} truncate`}>{ev.title}</div>
+                                                <div className="text-[10px] text-[#53657D]">
+                                                    {ev.startDate === ev.endDate ? ev.startDate : `${ev.startDate} → ${ev.endDate}`}
+                                                    {' • '}
+                                                    {ev.blocksLessons ? t.event_blocks_badge : t.event_info_badge}
+                                                </div>
+                                                {ev.notes && <div className="text-[10px] text-[#53657D] mt-0.5">{ev.notes}</div>}
+                                            </div>
+                                        </div>
+                                        {onDeleteEvent && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onDeleteEvent(ev.id)}
+                                                title={t.delete}
+                                                className="p-1 text-[#D1335B] hover:bg-[#D1335B]/10 rounded"
+                                            >
+                                                <Trash2 size={13} />
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })}
+
+                            {onUpsertEvent && !showQuickEventForm && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setQuickEventEndDate(selectedDate);
+                                        setShowQuickEventForm(true);
+                                    }}
+                                    className="w-full py-2 px-3 rounded-lg border border-dashed border-[#0081D5]/50 text-xs font-bold text-[#0081D5] hover:bg-[#0081D5]/5 flex items-center justify-center gap-1.5"
+                                >
+                                    <PlusCircle size={14} /> {t.add_event_here}
+                                </button>
+                            )}
+
+                            {onUpsertEvent && showQuickEventForm && (
+                                <form
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        if (!quickEventTitle.trim()) return;
+                                        onUpsertEvent(Logic.sanitizeCalendarEvent({
+                                            id: Math.random().toString(36).slice(2, 11),
+                                            title: quickEventTitle.trim(),
+                                            startDate: selectedDate,
+                                            endDate: quickEventEndDate && quickEventEndDate >= selectedDate ? quickEventEndDate : selectedDate,
+                                            category: quickEventCategory,
+                                            blocksLessons: quickEventBlocks,
+                                            notes: quickEventNotes.trim()
+                                        }));
+                                        setQuickEventTitle('');
+                                        setQuickEventNotes('');
+                                        setShowQuickEventForm(false);
+                                    }}
+                                    className="p-3 rounded-lg border border-[#ADB9C9] bg-[#F8FAFC] space-y-2.5"
+                                >
+                                    <input
+                                        type="text"
+                                        required
+                                        value={quickEventTitle}
+                                        onChange={e => setQuickEventTitle(e.target.value)}
+                                        placeholder={t.event_title_placeholder}
+                                        className="w-full px-2.5 py-1.5 text-xs border border-[#ADB9C9] rounded-lg bg-white text-[#374355] outline-none focus:ring-2 focus:ring-[#0081D5]"
+                                        autoFocus
+                                    />
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <div>
+                                            <label className="text-[10px] font-bold text-[#8393A7] block mb-0.5">{t.end_date}</label>
+                                            <input
+                                                type="date"
+                                                min={selectedDate}
+                                                max={`${academicYearStart + 1}-03-31`}
+                                                value={quickEventEndDate}
+                                                onChange={e => setQuickEventEndDate(e.target.value)}
+                                                className="w-full px-2 py-1 text-xs border border-[#ADB9C9] rounded-lg bg-white text-[#374355]"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-[10px] font-bold text-[#8393A7] block mb-0.5">{t.event_category_label}</label>
+                                            <select
+                                                value={quickEventCategory}
+                                                onChange={e => {
+                                                    const cat = e.target.value as CalendarEventCategory;
+                                                    setQuickEventCategory(cat);
+                                                    setQuickEventBlocks(cat !== 'event');
+                                                }}
+                                                className="w-full px-2 py-1 text-xs border border-[#ADB9C9] rounded-lg bg-white text-[#374355] font-bold"
+                                            >
+                                                <option value="travel">{t.cat_travel}</option>
+                                                <option value="no_lesson">{t.cat_no_lesson}</option>
+                                                <option value="event">{t.cat_event}</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <label className="flex items-center gap-2 text-[11px] font-medium text-[#374355] cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={quickEventBlocks}
+                                            onChange={e => setQuickEventBlocks(e.target.checked)}
+                                            className="rounded border-[#ADB9C9] text-[#0081D5]"
+                                        />
+                                        {t.event_blocks_lessons}
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={quickEventNotes}
+                                        onChange={e => setQuickEventNotes(e.target.value)}
+                                        placeholder={t.event_notes_placeholder}
+                                        className="w-full px-2.5 py-1 text-xs border border-[#ADB9C9] rounded-lg bg-white text-[#374355]"
+                                    />
+                                    <div className="flex justify-end gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowQuickEventForm(false)}
+                                            className="px-3 py-1 text-xs font-bold text-[#53657D] bg-white border border-[#ADB9C9] rounded-lg"
+                                        >
+                                            {t.cancel_btn}
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            className="px-3 py-1 text-xs font-bold text-white bg-[#0081D5] rounded-lg hover:bg-[#0081D5]/90"
+                                        >
+                                            {t.save}
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
                         </div>
 
                         {/* Lesson List with Conflict Resolution */}
-                        {!personalHolidays[selectedDate] && (
+                        {!effectiveHolidays[selectedDate] && (
                             <div>
                                 <h3 className="font-bold text-[#8393A7] mb-3 text-sm uppercase tracking-wide">{t.sched_lessons}</h3>
                                 <div className="space-y-3">
                                     {selectedDayAppts.map(appt => {
-                                        const naturallyScheduled = Logic.isStandardLessonDay(appt, selectedDate, personalHolidays, academicYearStart, true);
+                                        const naturallyScheduled = Logic.isStandardLessonDay(appt, selectedDate, effectiveHolidays, academicYearStart, true);
                                         const isExcluded = appt.excludedDates && appt.excludedDates.includes(selectedDate);
                                         const isAdded = appt.additionalDates && appt.additionalDates.includes(selectedDate);
 
@@ -795,7 +1027,7 @@ export const YearlyView: React.FC<Props> = ({
 
                                         const activeOthers = appointments.filter(other => {
                                             if (other.id === appt.id) return false;
-                                            const otherNat = Logic.isStandardLessonDay(other, selectedDate, personalHolidays, academicYearStart, true);
+                                            const otherNat = Logic.isStandardLessonDay(other, selectedDate, effectiveHolidays, academicYearStart, true);
                                             const otherExc = other.excludedDates && other.excludedDates.includes(selectedDate);
                                             const otherAdd = other.additionalDates && other.additionalDates.includes(selectedDate);
                                             const otherScheduled = (otherNat && !otherExc) || otherAdd;
@@ -870,9 +1102,9 @@ export const YearlyView: React.FC<Props> = ({
                             </div>
                         )}
 
-                        {personalHolidays[selectedDate] && (
-                            <div className="text-center p-6 text-[#8393A7] bg-[#EBEFF3] rounded-lg border-2 border-dashed border-[#ADB9C9]">
-                                {t.hol_active}
+                        {effectiveHolidays[selectedDate] && (
+                            <div className="text-center p-5 text-[#53657D] bg-[#EBEFF3] rounded-lg border-2 border-dashed border-[#ADB9C9] text-sm font-medium">
+                                {effectiveHolidays[selectedDate]} — {t.hol_active}
                             </div>
                         )}
                     </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Appointment, PersonalHolidays, Language } from '../types';
+import { Appointment, PersonalHolidays, CalendarEvent, CalendarEventCategory, Language } from '../types';
 import { Logic } from '../utils/helpers';
 import { CONSTANTS } from '../constants';
 import {
@@ -27,12 +27,15 @@ import {
     Flag,
     Lock,
     Wand2,
-    Tag
+    Tag,
+    Plane,
+    Sparkles
 } from 'lucide-react';
 
 interface Props {
     appointments: Appointment[];
     personalHolidays: PersonalHolidays;
+    events?: CalendarEvent[];
     academicYearStart: number;
     messageTemplate: string;
     onAddClass: () => void;
@@ -43,6 +46,8 @@ interface Props {
     onUpsertHolidays: (entries: Record<string, string>) => void;
     onEditHoliday: (oldDate: string, newDate: string, label: string) => void;
     onDeleteHolidays: (dates: string[]) => void;
+    onUpsertEvent?: (event: CalendarEvent) => void;
+    onDeleteEvent?: (id: string) => void;
     onPrintGroup: (appts: Appointment[]) => void;
     onOpenWizard?: () => void;
     lang: Language;
@@ -56,6 +61,7 @@ const COMMON_HOLIDAY_LABELS = ['Personal Holiday', 'Clerical Holiday', 'Winter V
 export const ReportsView: React.FC<Props> = ({
     appointments,
     personalHolidays,
+    events = [],
     academicYearStart,
     messageTemplate,
     onAddClass,
@@ -66,6 +72,8 @@ export const ReportsView: React.FC<Props> = ({
     onUpsertHolidays,
     onEditHoliday,
     onDeleteHolidays,
+    onUpsertEvent,
+    onDeleteEvent,
     onPrintGroup,
     onOpenWizard,
     lang
@@ -100,6 +108,16 @@ export const ReportsView: React.FC<Props> = ({
     const [editHolidayLabel, setEditHolidayLabel] = useState('');
     const [editHolidayError, setEditHolidayError] = useState<string | null>(null);
 
+    // Events state
+    const [editingEventId, setEditingEventId] = useState<string | null>(null);
+    const [eventTitle, setEventTitle] = useState('');
+    const [eventStartDate, setEventStartDate] = useState(yearMinDate);
+    const [eventEndDate, setEventEndDate] = useState(yearMinDate);
+    const [eventCategory, setEventCategory] = useState<CalendarEventCategory>('travel');
+    const [eventBlocksLessons, setEventBlocksLessons] = useState(true);
+    const [eventNotes, setEventNotes] = useState('');
+    const [eventFormError, setEventFormError] = useState<string | null>(null);
+
     const yearLabel = Logic.formatAcademicYear(academicYearStart);
 
     // Reset transient selection/forms when active academic year changes
@@ -115,7 +133,92 @@ export const ReportsView: React.FC<Props> = ({
         setHolidayEndDate('');
         setHolidayFormError(null);
         setEditHolidayError(null);
+        setEditingEventId(null);
+        setEventTitle('');
+        setEventStartDate(`${academicYearStart}-04-01`);
+        setEventEndDate(`${academicYearStart}-04-01`);
+        setEventNotes('');
+        setEventFormError(null);
     }, [academicYearStart]);
+
+    const sortedEvents = useMemo(() => {
+        return [...events].sort((a, b) => a.startDate.localeCompare(b.startDate) || a.title.localeCompare(b.title));
+    }, [events]);
+
+    const resetEventForm = () => {
+        setEditingEventId(null);
+        setEventTitle('');
+        setEventStartDate(yearMinDate);
+        setEventEndDate(yearMinDate);
+        setEventCategory('travel');
+        setEventBlocksLessons(true);
+        setEventNotes('');
+        setEventFormError(null);
+    };
+
+    const handleEventSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!onUpsertEvent) return;
+        const cleanTitle = eventTitle.trim();
+        if (!cleanTitle) {
+            setEventFormError(t.event_title_label);
+            return;
+        }
+        if (!eventStartDate) {
+            setEventFormError(t.start_date);
+            return;
+        }
+        const safeEnd = eventEndDate && eventEndDate >= eventStartDate ? eventEndDate : eventStartDate;
+        onUpsertEvent(Logic.sanitizeCalendarEvent({
+            id: editingEventId || Math.random().toString(36).slice(2, 11),
+            title: cleanTitle,
+            startDate: eventStartDate,
+            endDate: safeEnd,
+            category: eventCategory,
+            blocksLessons: eventBlocksLessons,
+            notes: eventNotes.trim()
+        }));
+        resetEventForm();
+    };
+
+    const startEditEvent = (ev: CalendarEvent) => {
+        setEditingEventId(ev.id);
+        setEventTitle(ev.title);
+        setEventStartDate(ev.startDate);
+        setEventEndDate(ev.endDate);
+        setEventCategory(ev.category);
+        setEventBlocksLessons(ev.blocksLessons);
+        setEventNotes(ev.notes || '');
+        setEventFormError(null);
+    };
+
+    const applyEventPreset = (preset: 'halloween' | 'homestay' | 'golden_week') => {
+        setEditingEventId(null);
+        setEventFormError(null);
+        if (preset === 'halloween') {
+            const oct31 = `${academicYearStart}-10-31`;
+            setEventTitle('Halloween');
+            setEventStartDate(oct31);
+            setEventEndDate(oct31);
+            setEventCategory('event');
+            setEventBlocksLessons(false);
+            setEventNotes('');
+        } else if (preset === 'homestay') {
+            setEventTitle('Homestay Program (Abroad)');
+            setEventStartDate(`${academicYearStart}-07-20`);
+            setEventEndDate(`${academicYearStart}-08-05`);
+            setEventCategory('travel');
+            setEventBlocksLessons(true);
+            setEventNotes('Out of country');
+        } else {
+            setEventTitle('Golden Week Break');
+            setEventStartDate(`${academicYearStart}-04-29`);
+            setEventEndDate(`${academicYearStart}-05-06`);
+            setEventCategory('no_lesson');
+            setEventBlocksLessons(true);
+            setEventNotes('');
+        }
+    };
 
     const nationalHolidays = useMemo(
         () => Logic.getAcademicYearHolidays(academicYearStart),
@@ -123,6 +226,11 @@ export const ReportsView: React.FC<Props> = ({
     );
 
     const nationalHolidayCount = Object.keys(nationalHolidays).length;
+    const effectiveHolidays = useMemo(
+        () => Logic.getEffectiveHolidays(personalHolidays, events),
+        [personalHolidays, events]
+    );
+
     const personalHolidayCount = Object.keys(personalHolidays).length;
 
     const unifiedHolidayList = useMemo(() => {
@@ -202,7 +310,7 @@ export const ReportsView: React.FC<Props> = ({
 
     const data = useMemo(() => {
         let processed = appointments.map(appt => {
-            const lessons = Logic.getAnnualLessonDates(appt, personalHolidays, academicYearStart);
+            const lessons = Logic.getAnnualLessonDates(appt, effectiveHolidays, academicYearStart);
             const scheduled = lessons.length;
             const studentCount = appt.roster ? appt.roster.length : 0;
             const firstTag = appt.tags && appt.tags.length > 0
@@ -266,7 +374,7 @@ export const ReportsView: React.FC<Props> = ({
         }
 
         return processed;
-    }, [appointments, personalHolidays, academicYearStart, filterText, filterDay, filterTag, sortConfig]);
+    }, [appointments, effectiveHolidays, academicYearStart, filterText, filterDay, filterTag, sortConfig]);
 
     const totals = useMemo(() => {
         return {
@@ -311,33 +419,33 @@ export const ReportsView: React.FC<Props> = ({
     };
 
     const handleICalAll = () => {
-        Logic.generateICal(appointments, personalHolidays, academicYearStart);
+        Logic.generateICal(appointments, effectiveHolidays, academicYearStart);
     };
 
     const handleBatchICal = () => {
         const selected = appointments.filter(a => selectedIds.has(a.id));
         if (selected.length === 0) return;
-        Logic.generateICal(selected, personalHolidays, academicYearStart);
+        Logic.generateICal(selected, effectiveHolidays, academicYearStart);
     };
 
     const handleGlobalLineCopy = () => {
         const text = Logic.generateLineSummary(appointments, academicYearStart);
-        navigator.clipboard.writeText(text);
+        navigator.clipboard?.writeText(text).catch(() => {});
         setGlobalLineCopied(true);
         setTimeout(() => setGlobalLineCopied(false), 2000);
     };
 
     const handleRowLineCopy = (e: React.MouseEvent, appt: Appointment) => {
         e.stopPropagation();
-        const text = Logic.generateBilingualLineText(appt, personalHolidays, academicYearStart, messageTemplate);
-        navigator.clipboard.writeText(text);
+        const text = Logic.generateBilingualLineText(appt, effectiveHolidays, academicYearStart, messageTemplate);
+        navigator.clipboard?.writeText(text).catch(() => {});
         setLineCopied(appt.id);
         setTimeout(() => setLineCopied(null), 2000);
     };
 
     const handleRowICal = (e: React.MouseEvent, appt: Appointment) => {
         e.stopPropagation();
-        Logic.generateICal([appt], personalHolidays, academicYearStart);
+        Logic.generateICal([appt], effectiveHolidays, academicYearStart);
     };
 
     const handleRowPrint = (e: React.MouseEvent, appt: Appointment) => {
@@ -482,7 +590,7 @@ export const ReportsView: React.FC<Props> = ({
                                 onClick={() => setActiveTab('holidays')}
                                 className={`flex items-center gap-2 px-4 py-1.5 rounded-md text-sm font-bold transition-colors ${activeTab === 'holidays' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
                             >
-                                <CalendarOff size={15} /> {t.holidays_tab} ({Object.keys(personalHolidays).length})
+                                <CalendarOff size={15} /> {t.holidays_events_tab} ({Object.keys(personalHolidays).length + events.length})
                             </button>
                         </div>
 
@@ -883,9 +991,200 @@ export const ReportsView: React.FC<Props> = ({
                     </div>
                 )}
 
-                {/* HOLIDAYS TAB - Unified List */}
+                {/* HOLIDAYS & EVENTS TAB */}
                 {activeTab === 'holidays' && (
                     <div className="space-y-6">
+                        {/* Events & Multi-Day Periods Card */}
+                        {onUpsertEvent && (
+                            <div className="bg-white rounded-xl shadow-sm border border-[#ADB9C9] overflow-hidden">
+                                <form onSubmit={handleEventSubmit} className="p-5 space-y-4 border-b border-[#EBEFF3]">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <h3 className="font-bold text-[#374355] flex items-center gap-2">
+                                                <Sparkles size={18} className="text-[#F59E0B]" />
+                                                {editingEventId ? t.edit_event_title : t.events_section_title}
+                                            </h3>
+                                            <p className="text-xs text-[#8393A7] mt-0.5">{t.events_section_desc}</p>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[11px] font-bold text-[#8393A7] uppercase mr-1">{t.quick_presets}:</span>
+                                            <button type="button" onClick={() => applyEventPreset('homestay')} className="px-2.5 py-1 text-xs font-bold bg-[#00897B]/15 text-[#00695C] rounded hover:bg-[#00897B]/25">
+                                                {t.preset_homestay}
+                                            </button>
+                                            <button type="button" onClick={() => applyEventPreset('halloween')} className="px-2.5 py-1 text-xs font-bold bg-[#F59E0B]/15 text-[#B45309] rounded hover:bg-[#F59E0B]/25">
+                                                {t.preset_halloween}
+                                            </button>
+                                            <button type="button" onClick={() => applyEventPreset('golden_week')} className="px-2.5 py-1 text-xs font-bold bg-[#5E35B1]/15 text-[#4527A0] rounded hover:bg-[#5E35B1]/25">
+                                                {t.preset_golden_week}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                                        <div className="sm:col-span-4">
+                                            <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.event_title_label}</label>
+                                            <input
+                                                type="text"
+                                                required
+                                                value={eventTitle}
+                                                onChange={(e) => { setEventTitle(e.target.value); setEventFormError(null); }}
+                                                placeholder={t.event_title_placeholder}
+                                                className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                            />
+                                        </div>
+                                        <div className="sm:col-span-2">
+                                            <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.start_date}</label>
+                                            <input
+                                                type="date"
+                                                required
+                                                min={yearMinDate}
+                                                max={yearMaxDate}
+                                                value={eventStartDate}
+                                                onChange={(e) => {
+                                                    setEventStartDate(e.target.value);
+                                                    if (!eventEndDate || eventEndDate < e.target.value) setEventEndDate(e.target.value);
+                                                }}
+                                                className="w-full border border-[#ADB9C9] rounded-lg px-2 py-2 text-xs bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                            />
+                                        </div>
+                                        <div className="sm:col-span-2">
+                                            <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.end_date}</label>
+                                            <input
+                                                type="date"
+                                                min={eventStartDate || yearMinDate}
+                                                max={yearMaxDate}
+                                                value={eventEndDate}
+                                                onChange={(e) => setEventEndDate(e.target.value)}
+                                                className="w-full border border-[#ADB9C9] rounded-lg px-2 py-2 text-xs bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                            />
+                                        </div>
+                                        <div className="sm:col-span-2">
+                                            <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.event_category_label}</label>
+                                            <select
+                                                value={eventCategory}
+                                                onChange={(e) => {
+                                                    const cat = e.target.value as CalendarEventCategory;
+                                                    setEventCategory(cat);
+                                                    setEventBlocksLessons(cat !== 'event');
+                                                }}
+                                                className="w-full border border-[#ADB9C9] rounded-lg px-2.5 py-2 text-xs font-bold bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                            >
+                                                <option value="travel">{t.cat_travel}</option>
+                                                <option value="no_lesson">{t.cat_no_lesson}</option>
+                                                <option value="event">{t.cat_event}</option>
+                                            </select>
+                                        </div>
+                                        <div className="sm:col-span-2 flex gap-1.5">
+                                            <button
+                                                type="submit"
+                                                className="flex-1 px-3 py-2 bg-[#0081D5] text-white rounded-lg text-xs font-bold hover:bg-[#0081D5]/90 shadow-sm flex items-center justify-center gap-1"
+                                            >
+                                                <Plus size={14} /> {editingEventId ? t.save : t.add_event_btn}
+                                            </button>
+                                            {editingEventId && (
+                                                <button
+                                                    type="button"
+                                                    onClick={resetEventForm}
+                                                    className="px-2.5 py-2 bg-[#EBEFF3] text-[#53657D] rounded-lg text-xs font-bold hover:bg-[#C9D3DF]"
+                                                    title={t.cancel_btn}
+                                                >
+                                                    <X size={14} />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <label className="inline-flex items-center gap-2 text-xs font-bold text-[#374355] cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={eventBlocksLessons}
+                                                onChange={(e) => setEventBlocksLessons(e.target.checked)}
+                                                className="rounded border-[#ADB9C9] text-[#0081D5] focus:ring-[#0081D5]"
+                                            />
+                                            <span>{eventBlocksLessons ? t.event_blocks_lessons : t.event_keeps_lessons}</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={eventNotes}
+                                            onChange={(e) => setEventNotes(e.target.value)}
+                                            placeholder={t.event_notes_placeholder}
+                                            className="flex-1 min-w-[200px] max-w-md border border-[#ADB9C9] rounded-lg px-3 py-1.5 text-xs bg-white text-[#374355] outline-none focus:ring-2 focus:ring-[#0081D5]"
+                                        />
+                                    </div>
+
+                                    {eventFormError && (
+                                        <div className="text-xs font-bold text-[#D1335B] flex items-center gap-1">
+                                            <AlertCircle size={13} /> {eventFormError}
+                                        </div>
+                                    )}
+                                </form>
+
+                                {sortedEvents.length > 0 ? (
+                                    <div className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 bg-[#F8FAFC]">
+                                        {sortedEvents.map(ev => {
+                                            const st = Logic.getEventCategoryStyle(ev.category);
+                                            const dayCount = Logic.getEventDayCount(ev);
+                                            const IconComp = ev.category === 'travel' ? Plane : (ev.category === 'event' ? Sparkles : CalendarOff);
+                                            return (
+                                                <div key={ev.id} className={`bg-white rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 shadow-sm ${st.border}`}>
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <div className="flex items-start gap-2.5 min-w-0">
+                                                            <div className={`p-2 rounded-lg flex-shrink-0 ${st.softBg} ${st.text}`}>
+                                                                <IconComp size={16} />
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <div className="font-bold text-sm text-[#374355] truncate">{ev.title}</div>
+                                                                <div className="text-[11px] font-mono text-[#53657D] mt-0.5">
+                                                                    {ev.startDate === ev.endDate ? ev.startDate : `${ev.startDate} → ${ev.endDate}`}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${ev.blocksLessons ? `${st.softBg} ${st.text}` : 'bg-[#F59E0B]/15 text-[#B45309]'}`}>
+                                                            {ev.blocksLessons ? t.event_blocks_badge : t.event_info_badge}
+                                                        </span>
+                                                    </div>
+                                                    {ev.notes && <p className="text-xs text-[#53657D]">{ev.notes}</p>}
+                                                    <div className="flex items-center justify-between pt-2 border-t border-[#EBEFF3] text-[11px]">
+                                                        <span className="font-bold text-[#8393A7]">
+                                                            {dayCount} {dayCount === 1 ? t.event_day_unit : t.event_days_unit}
+                                                        </span>
+                                                        <div className="flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => startEditEvent(ev)}
+                                                                className="p-1.5 bg-[#0081D5]/10 hover:bg-[#0081D5]/20 text-[#0081D5] rounded"
+                                                                title={t.edit_event_title}
+                                                            >
+                                                                <Pencil size={13} />
+                                                            </button>
+                                                            {onDeleteEvent && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        if (editingEventId === ev.id) resetEventForm();
+                                                                        onDeleteEvent(ev.id);
+                                                                    }}
+                                                                    className="p-1.5 bg-[#D1335B]/10 hover:bg-[#D1335B]/20 text-[#D1335B] rounded"
+                                                                    title={t.delete}
+                                                                >
+                                                                    <Trash2 size={13} />
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                ) : (
+                                    <div className="px-5 py-6 text-center text-xs text-[#8393A7] bg-[#F8FAFC]">
+                                        {t.no_events_yet}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
                         {/* Add Holiday Form Card */}
                         <form onSubmit={handleAddHolidaySubmit} className="bg-white rounded-xl shadow-sm border border-[#ADB9C9] p-5 space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">

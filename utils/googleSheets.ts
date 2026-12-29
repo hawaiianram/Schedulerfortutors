@@ -1,10 +1,11 @@
-import { AcademicYearData, Appointment, PersonalHolidays, SchedulerStore } from '../types';
+import { AcademicYearData, Appointment, CalendarEvent, SchedulerStore } from '../types';
 import { CONSTANTS } from '../constants';
 import { Logic } from './helpers';
 
 export const SHEET_TABS = {
     CLASSES: 'Classes',
     HOLIDAYS: 'Holidays',
+    EVENTS: 'Events',
     GENERATED: 'GeneratedLessons',
     SETTINGS: 'Settings'
 } as const;
@@ -33,6 +34,17 @@ const CLASSES_HEADERS = [
 ];
 
 const HOLIDAYS_HEADERS = ['year', 'date', 'label', 'type'];
+
+const EVENTS_HEADERS = [
+    'year',
+    'id',
+    'title',
+    'startDate',
+    'endDate',
+    'blocksLessons',
+    'category',
+    'notes'
+];
 
 const GENERATED_HEADERS = [
     'year',
@@ -102,7 +114,19 @@ export const computeSyncFingerprint = (
             const holidays = Object.entries(yd?.personalHolidays || {})
                 .sort(([a], [b]) => a.localeCompare(b));
 
-            return { yearKey, appts, holidays };
+            const events = [...(yd?.events || [])]
+                .map(ev => ({
+                    id: ev.id,
+                    title: ev.title || '',
+                    startDate: ev.startDate || '',
+                    endDate: ev.endDate || '',
+                    blocksLessons: Boolean(ev.blocksLessons),
+                    category: ev.category || 'no_lesson',
+                    notes: ev.notes || ''
+                }))
+                .sort((a, b) => a.id.localeCompare(b.id));
+
+            return { yearKey, appts, holidays, events };
         });
 
     const payload = JSON.stringify({
@@ -256,6 +280,7 @@ export const createSchedulerSpreadsheet = async (
         sheets: [
             { properties: { title: SHEET_TABS.CLASSES, gridProperties: { frozenRowCount: 1 } } },
             { properties: { title: SHEET_TABS.HOLIDAYS, gridProperties: { frozenRowCount: 1 } } },
+            { properties: { title: SHEET_TABS.EVENTS, gridProperties: { frozenRowCount: 1 } } },
             { properties: { title: SHEET_TABS.GENERATED, gridProperties: { frozenRowCount: 1 } } },
             { properties: { title: SHEET_TABS.SETTINGS, gridProperties: { frozenRowCount: 1 } } }
         ]
@@ -311,11 +336,13 @@ export const buildSheetRowsFromStore = (
 ): {
     classesRows: (string | number | boolean)[][];
     holidaysRows: (string | number)[][];
+    eventsRows: (string | number | boolean)[][];
     generatedRows: (string | number | boolean)[][];
     settingsRows: (string | number)[][];
     yearKeys: string[];
     classCount: number;
     holidayCount: number;
+    eventCount: number;
     generatedCount: number;
 } => {
     const yearKeys = scope === 'active'
@@ -324,6 +351,7 @@ export const buildSheetRowsFromStore = (
 
     const classesRows: (string | number | boolean)[][] = [CLASSES_HEADERS];
     const holidaysRows: (string | number)[][] = [HOLIDAYS_HEADERS];
+    const eventsRows: (string | number | boolean)[][] = [EVENTS_HEADERS];
     const generatedRows: (string | number | boolean)[][] = [GENERATED_HEADERS];
     const settingsRows: (string | number)[][] = [
         SETTINGS_HEADERS,
@@ -335,6 +363,7 @@ export const buildSheetRowsFromStore = (
 
     let classCount = 0;
     let holidayCount = 0;
+    let eventCount = 0;
     let generatedCount = 0;
 
     yearKeys.forEach(yearKey => {
@@ -383,7 +412,23 @@ export const buildSheetRowsFromStore = (
                 holidaysRows.push([yearNum, dateStr, label, 'National']);
             });
 
-        // 3. Flattened GeneratedLessons rows for external programs
+        // 2b. Events rows (multi-day trips, homestay, special events like Halloween)
+        (yearData.events || []).forEach(ev => {
+            eventCount++;
+            eventsRows.push([
+                yearNum,
+                ev.id,
+                ev.title,
+                ev.startDate,
+                ev.endDate,
+                Boolean(ev.blocksLessons),
+                ev.category,
+                ev.notes || ''
+            ]);
+        });
+
+        // 3. Flattened GeneratedLessons rows for external programs (respecting blocking events)
+        const effectiveHolidays = Logic.getEffectiveHolidays(yearData.personalHolidays, yearData.events);
         const scheduleEntries: {
             dateStr: string;
             appt: Appointment;
@@ -392,7 +437,7 @@ export const buildSheetRowsFromStore = (
         }[] = [];
 
         yearData.appointments.forEach(appt => {
-            const dates = Logic.getAnnualLessonDates(appt, yearData.personalHolidays, yearNum);
+            const dates = Logic.getAnnualLessonDates(appt, effectiveHolidays, yearNum);
             dates.forEach(d => {
                 scheduleEntries.push({
                     dateStr: Logic.formatDateStr(d.date),
@@ -436,11 +481,13 @@ export const buildSheetRowsFromStore = (
     return {
         classesRows,
         holidaysRows,
+        eventsRows,
         generatedRows,
         settingsRows,
         yearKeys,
         classCount,
         holidayCount,
+        eventCount,
         generatedCount
     };
 };
@@ -477,7 +524,7 @@ export const pushStoreToSheet = async (
 
     const built = buildSheetRowsFromStore(mergedStore, 'all', effectiveTemplate);
 
-    // Clear target tabs first so deleted classes/holidays do not leave stale trailing rows
+    // Clear target tabs first so deleted classes/holidays/events do not leave stale trailing rows
     await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}/values:batchClear`,
         accessToken,
@@ -487,6 +534,7 @@ export const pushStoreToSheet = async (
                 ranges: [
                     `${SHEET_TABS.CLASSES}!A:T`,
                     `${SHEET_TABS.HOLIDAYS}!A:D`,
+                    `${SHEET_TABS.EVENTS}!A:H`,
                     `${SHEET_TABS.GENERATED}!A:O`,
                     `${SHEET_TABS.SETTINGS}!A:B`
                 ]
@@ -505,6 +553,7 @@ export const pushStoreToSheet = async (
                 data: [
                     { range: `${SHEET_TABS.CLASSES}!A1`, values: built.classesRows },
                     { range: `${SHEET_TABS.HOLIDAYS}!A1`, values: built.holidaysRows },
+                    { range: `${SHEET_TABS.EVENTS}!A1`, values: built.eventsRows },
                     { range: `${SHEET_TABS.GENERATED}!A1`, values: built.generatedRows },
                     { range: `${SHEET_TABS.SETTINGS}!A1`, values: built.settingsRows }
                 ]
@@ -532,7 +581,12 @@ export const pullYearsFromSheet = async (
     fingerprint: string;
 }> => {
     const tabNames = new Set(meta.sheets.map(s => s.title));
-    if (!tabNames.has(SHEET_TABS.CLASSES) && !tabNames.has(SHEET_TABS.HOLIDAYS) && !tabNames.has(SHEET_TABS.SETTINGS)) {
+    if (
+        !tabNames.has(SHEET_TABS.CLASSES) &&
+        !tabNames.has(SHEET_TABS.HOLIDAYS) &&
+        !tabNames.has(SHEET_TABS.EVENTS) &&
+        !tabNames.has(SHEET_TABS.SETTINGS)
+    ) {
         return {
             years: {},
             classCount: 0,
@@ -544,6 +598,7 @@ export const pullYearsFromSheet = async (
     const ranges: string[] = [];
     if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:T5000`);
     if (tabNames.has(SHEET_TABS.HOLIDAYS)) ranges.push(`${SHEET_TABS.HOLIDAYS}!A1:D5000`);
+    if (tabNames.has(SHEET_TABS.EVENTS)) ranges.push(`${SHEET_TABS.EVENTS}!A1:H2000`);
     if (tabNames.has(SHEET_TABS.SETTINGS)) ranges.push(`${SHEET_TABS.SETTINGS}!A1:B200`);
 
     const query = ranges.map(r => `ranges=${encodeURIComponent(r)}`).join('&');
@@ -555,7 +610,9 @@ export const pullYearsFromSheet = async (
     const years: Record<string, AcademicYearData> = {};
     const ensureYear = (yearKey: string): AcademicYearData => {
         if (!years[yearKey]) {
-            years[yearKey] = { appointments: [], personalHolidays: {} };
+            years[yearKey] = { appointments: [], personalHolidays: {}, events: [] };
+        } else if (!years[yearKey].events) {
+            years[yearKey].events = [];
         }
         return years[yearKey];
     };
@@ -635,6 +692,29 @@ export const pullYearsFromSheet = async (
 
                 ensureYear(String(Number(yearRaw))).personalHolidays[dateStr] = label;
                 personalHolidayCount++;
+            });
+        } else if (rangeName.startsWith(SHEET_TABS.EVENTS) || rangeName.startsWith(`'${SHEET_TABS.EVENTS}'`)) {
+            const get = (row: string[], name: string) => {
+                const i = colIdx(name);
+                return i >= 0 ? (row[i] ?? '') : '';
+            };
+
+            rows.slice(1).forEach(row => {
+                const yearRaw = String(get(row, 'year')).trim();
+                const startDate = String(get(row, 'startDate')).trim();
+                const title = String(get(row, 'title')).trim();
+                if (!yearRaw || isNaN(Number(yearRaw)) || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return;
+
+                const cleanEvent: CalendarEvent = Logic.sanitizeCalendarEvent({
+                    id: String(get(row, 'id')).trim() || Math.random().toString(36).slice(2, 11),
+                    title: title || 'Event',
+                    startDate,
+                    endDate: String(get(row, 'endDate')).trim() || startDate,
+                    blocksLessons: parseBool(String(get(row, 'blocksLessons'))),
+                    category: String(get(row, 'category')).trim() || 'no_lesson',
+                    notes: String(get(row, 'notes')).trim()
+                });
+                ensureYear(String(Number(yearRaw))).events!.push(cleanEvent);
             });
         } else if (rangeName.startsWith(SHEET_TABS.SETTINGS) || rangeName.startsWith(`'${SHEET_TABS.SETTINGS}'`)) {
             const keyIdx = colIdx('key') >= 0 ? colIdx('key') : 0;

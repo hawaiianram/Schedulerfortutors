@@ -4,7 +4,8 @@ import {
     PersonalHolidays,
     Language,
     SchedulerStore,
-    AcademicYearData
+    AcademicYearData,
+    CalendarEvent
 } from './types';
 import { CONSTANTS } from './constants';
 import { Logic } from './utils/helpers';
@@ -102,14 +103,18 @@ const loadInitialStore = (): SchedulerStore => {
                         appointments: Array.isArray(yearData.appointments)
                             ? yearData.appointments.map(Logic.sanitizeAppointment)
                             : [],
-                        personalHolidays: yearData.personalHolidays || {}
+                        personalHolidays: yearData.personalHolidays || {},
+                        events: Array.isArray(yearData.events)
+                            ? yearData.events.map(Logic.sanitizeCalendarEvent).filter(ev => ev.startDate)
+                            : []
                     };
                 });
                 // Always keep 2027-2028 accessible in the selector
                 if (!cleanedYears['2027']) {
                     cleanedYears['2027'] = {
                         appointments: [],
-                        personalHolidays: Logic.getDefaultPersonalHolidays(2027, { includeObon: true, includeWinter: true })
+                        personalHolidays: Logic.getDefaultPersonalHolidays(2027, { includeObon: true, includeWinter: true }),
+                        events: []
                     };
                 }
                 const activeYear = typeof parsed.activeYear === 'number' && cleanedYears[String(parsed.activeYear)]
@@ -423,14 +428,15 @@ export default function App() {
         setStore(prev => {
             if (scope === 'active') {
                 const key = String(prev.activeYear);
-                const pulledActive = years[key] || { appointments: [], personalHolidays: {} };
+                const pulledActive = years[key] || { appointments: [], personalHolidays: {}, events: [] };
                 return {
                     ...prev,
                     years: {
                         ...prev.years,
                         [key]: {
                             appointments: pulledActive.appointments.map(Logic.sanitizeAppointment),
-                            personalHolidays: { ...pulledActive.personalHolidays }
+                            personalHolidays: { ...pulledActive.personalHolidays },
+                            events: (pulledActive.events || []).map(Logic.sanitizeCalendarEvent).filter(ev => ev.startDate)
                         }
                     }
                 };
@@ -440,7 +446,8 @@ export default function App() {
             Object.entries(years).forEach(([yearKey, yearData]) => {
                 cleanedYears[yearKey] = {
                     appointments: (yearData.appointments || []).map(Logic.sanitizeAppointment),
-                    personalHolidays: { ...(yearData.personalHolidays || {}) }
+                    personalHolidays: { ...(yearData.personalHolidays || {}) },
+                    events: (yearData.events || []).map(Logic.sanitizeCalendarEvent).filter(ev => ev.startDate)
                 };
             });
 
@@ -622,10 +629,16 @@ export default function App() {
     const activeYear = store.activeYear;
     const activeYearData: AcademicYearData = store.years[String(activeYear)] || {
         appointments: [],
-        personalHolidays: {}
+        personalHolidays: {},
+        events: []
     };
     const appointments = activeYearData.appointments;
     const personalHolidays = activeYearData.personalHolidays;
+    const events = activeYearData.events || [];
+    const effectiveHolidays = useMemo(
+        () => Logic.getEffectiveHolidays(personalHolidays, events),
+        [personalHolidays, events]
+    );
 
     useEffect(() => {
         setWeeklySearch('');
@@ -661,7 +674,7 @@ export default function App() {
         setIsWizardOpen(false);
         setWizardTargetAppt(null);
 
-        const count = Logic.getAnnualLessonDates(cleanAppt, personalHolidays, activeYear).length;
+        const count = Logic.getAnnualLessonDates(cleanAppt, effectiveHolidays, activeYear).length;
         showToast(`${CONSTANTS.TRANSLATIONS[lang].wizard_applied_toast} ${cleanAppt.title} (${count}/${cleanAppt.targetLessons})`);
 
         if (jumpToDate) {
@@ -700,10 +713,10 @@ export default function App() {
     const appointmentStats = useMemo(() => {
         const stats: Record<string, any[]> = {};
         appointments.forEach(a => {
-            stats[a.id] = Logic.getAnnualLessonDates(a, personalHolidays, activeYear);
+            stats[a.id] = Logic.getAnnualLessonDates(a, effectiveHolidays, activeYear);
         });
         return stats;
-    }, [appointments, personalHolidays, activeYear]);
+    }, [appointments, effectiveHolidays, activeYear]);
 
     const allTags = useMemo(() => {
         const set = new Set<string>();
@@ -835,6 +848,30 @@ export default function App() {
         showToast(`${dates.length} ${CONSTANTS.TRANSLATIONS[lang].holiday_deleted_toast}`, 'success');
     };
 
+    const handleUpsertEvent = (ev: CalendarEvent) => {
+        const clean = Logic.sanitizeCalendarEvent(ev);
+        if (!clean.startDate) return;
+        updateActiveYearData(prev => {
+            const list = prev.events || [];
+            const exists = list.some(item => item.id === clean.id);
+            return {
+                ...prev,
+                events: exists
+                    ? list.map(item => item.id === clean.id ? clean : item)
+                    : [...list, clean]
+            };
+        });
+        showToast(CONSTANTS.TRANSLATIONS[lang].event_added_toast, 'success');
+    };
+
+    const handleDeleteEvent = (id: string) => {
+        updateActiveYearData(prev => ({
+            ...prev,
+            events: (prev.events || []).filter(item => item.id !== id)
+        }));
+        showToast(CONSTANTS.TRANSLATIONS[lang].event_deleted_toast, 'success');
+    };
+
     const handleSlotClick = useCallback((dayIndex: number, hour: number, minute: number) => {
         const newAppt: Appointment = {
             id: Math.random().toString(36).slice(2, 11),
@@ -943,7 +980,8 @@ export default function App() {
                     ...prev.years,
                     [String(config.targetYear)]: {
                         appointments: nextAppointments,
-                        personalHolidays: nextHolidays
+                        personalHolidays: nextHolidays,
+                        events: config.replaceExisting ? [] : (existingTarget.events || [])
                     }
                 }
             };
@@ -991,7 +1029,7 @@ export default function App() {
 
     const handleJumpToFirstConflict = () => {
         const weeks = Logic.getAcademicYearWeeks(activeYear);
-        const scheduleMap = Logic.buildScheduleMapByDate(appointments, personalHolidays, activeYear);
+        const scheduleMap = Logic.buildScheduleMapByDate(appointments, effectiveHolidays, activeYear);
         let firstConflictDate: string | null = null;
         Array.from(scheduleMap.keys()).sort().some(dateStr => {
             const entries = scheduleMap.get(dateStr) || [];
@@ -1116,7 +1154,10 @@ export default function App() {
                             appointments: Array.isArray(yearVal?.appointments)
                                 ? yearVal.appointments.map(Logic.sanitizeAppointment)
                                 : [],
-                            personalHolidays: yearVal?.personalHolidays || {}
+                            personalHolidays: yearVal?.personalHolidays || {},
+                            events: Array.isArray(yearVal?.events)
+                                ? yearVal.events.map(Logic.sanitizeCalendarEvent).filter((ev: CalendarEvent) => ev.startDate)
+                                : []
                         };
                     });
                     const nextActiveYear = typeof data.activeYear === 'number' && nextYears[String(data.activeYear)]
@@ -1157,7 +1198,8 @@ export default function App() {
     const handleClearData = () => {
         updateActiveYearData(prev => ({
             appointments: [],
-            personalHolidays: clearHolidays ? {} : prev.personalHolidays
+            personalHolidays: clearHolidays ? {} : prev.personalHolidays,
+            events: clearHolidays ? [] : (prev.events || [])
         }));
         setIsClearModalOpen(false);
     };
@@ -1168,7 +1210,7 @@ export default function App() {
                 <AppointmentPrintView
                     appts={printingAppts}
                     allAppointments={appointments}
-                    personalHolidays={personalHolidays}
+                    personalHolidays={effectiveHolidays}
                     academicYearStart={activeYear}
                     onBack={() => setPrintingAppts(null)}
                     lang={lang}
@@ -1365,7 +1407,8 @@ export default function App() {
                             <WeekByWeekView
                                 appointments={filteredWeeklyAppointments}
                                 allAppointments={appointments}
-                                personalHolidays={personalHolidays}
+                                personalHolidays={effectiveHolidays}
+                                events={events}
                                 academicYearStart={activeYear}
                                 weekIndex={selectedWeekIndex}
                                 onWeekIndexChange={setSelectedWeekIndex}
@@ -1384,7 +1427,11 @@ export default function App() {
                 <Suspense fallback={<ViewFallback />}>
                     <YearlyView
                         personalHolidays={personalHolidays}
+                        events={events}
                         onToggleHoliday={handleToggleHoliday}
+                        onEditHolidayLabel={(dateStr, label) => handleEditHoliday(dateStr, dateStr, label)}
+                        onUpsertEvent={handleUpsertEvent}
+                        onDeleteEvent={handleDeleteEvent}
                         appointments={appointments}
                         onUpdateAppt={handleSave}
                         academicYearStart={activeYear}
@@ -1399,6 +1446,7 @@ export default function App() {
                     <ReportsView
                         appointments={appointments}
                         personalHolidays={personalHolidays}
+                        events={events}
                         academicYearStart={activeYear}
                         messageTemplate={messageTemplate}
                         onAddClass={() => handleSlotClick(1, 10, 0)}
@@ -1409,6 +1457,8 @@ export default function App() {
                         onUpsertHolidays={handleUpsertHolidays}
                         onEditHoliday={handleEditHoliday}
                         onDeleteHolidays={handleDeleteHolidays}
+                        onUpsertEvent={handleUpsertEvent}
+                        onDeleteEvent={handleDeleteEvent}
                         onPrintGroup={(appts) => setPrintingAppts(appts)}
                         onOpenWizard={() => openWizard(null)}
                         lang={lang}
@@ -1425,7 +1475,7 @@ export default function App() {
                         onDelete={handleDelete}
                         onPrint={(appt) => { setIsModalOpen(false); setPrintingAppts([appt]); }}
                         onOpenWizard={(appt) => { setIsModalOpen(false); openWizard(appt); }}
-                        personalHolidays={personalHolidays}
+                        personalHolidays={effectiveHolidays}
                         academicYearStart={activeYear}
                         availableTags={allTags}
                         lang={lang}
@@ -1437,7 +1487,7 @@ export default function App() {
                 {isWizardOpen && (
                     <SchedulingWizardModal
                         appointments={appointments}
-                        personalHolidays={personalHolidays}
+                        personalHolidays={effectiveHolidays}
                         academicYearStart={activeYear}
                         initialAppt={wizardTargetAppt}
                         onApply={handleWizardApply}

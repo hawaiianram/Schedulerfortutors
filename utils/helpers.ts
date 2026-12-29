@@ -8,7 +8,9 @@ import {
     AutoScheduleParams,
     AutoScheduleCandidate,
     AutoScheduleResult,
-    WeekInfo
+    WeekInfo,
+    CalendarEvent,
+    CalendarEventCategory
 } from '../types';
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -237,6 +239,119 @@ export const Logic = {
         substituteDates: [],
         isSubstitute: Boolean(appt.isSubstitute),
     }),
+
+    sanitizeCalendarEvent: (raw: any): CalendarEvent => {
+        const startDate = typeof raw?.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.startDate.trim())
+            ? raw.startDate.trim()
+            : '';
+        const rawEnd = typeof raw?.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.endDate.trim())
+            ? raw.endDate.trim()
+            : startDate;
+        const endDate = startDate && rawEnd < startDate ? startDate : rawEnd;
+        const category: CalendarEventCategory =
+            raw?.category === 'travel' || raw?.category === 'event' || raw?.category === 'no_lesson'
+                ? raw.category
+                : (raw?.blocksLessons === false ? 'event' : 'no_lesson');
+        return {
+            id: typeof raw?.id === 'string' && raw.id.trim()
+                ? raw.id.trim()
+                : Math.random().toString(36).slice(2, 11),
+            title: typeof raw?.title === 'string' ? raw.title.trim() : '',
+            startDate,
+            endDate,
+            blocksLessons: typeof raw?.blocksLessons === 'boolean' ? raw.blocksLessons : category !== 'event',
+            category,
+            ...(typeof raw?.notes === 'string' && raw.notes.trim() ? { notes: raw.notes.trim() } : {})
+        };
+    },
+
+    expandEventDates: (event: CalendarEvent): string[] => {
+        if (!event.startDate || !event.endDate) return [];
+        const start = Logic.parseLocalDate(event.startDate);
+        const end = Logic.parseLocalDate(event.endDate);
+        if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return [];
+        const out: string[] = [];
+        const cursor = new Date(start);
+        // Safety cap: 400 days prevents runaway loops on malformed dates
+        let guard = 0;
+        while (cursor <= end && guard < 400) {
+            out.push(Logic.formatDateStr(cursor));
+            cursor.setDate(cursor.getDate() + 1);
+            guard++;
+        }
+        return out;
+    },
+
+    getEventDayCount: (event: CalendarEvent): number => {
+        return Logic.expandEventDates(event).length;
+    },
+
+    getEffectiveHolidays: (
+        personalHolidays: PersonalHolidays,
+        events?: CalendarEvent[]
+    ): PersonalHolidays => {
+        if (!events || events.length === 0) return personalHolidays;
+        const blockingEvents = events.filter(e => e.blocksLessons && e.startDate && e.endDate);
+        if (blockingEvents.length === 0) return personalHolidays;
+        const merged: PersonalHolidays = { ...personalHolidays };
+        blockingEvents.forEach(ev => {
+            const label = ev.title || 'Event';
+            Logic.expandEventDates(ev).forEach(dateStr => {
+                // Keep explicit personal holiday label if both exist; otherwise use event title
+                if (!merged[dateStr]) {
+                    merged[dateStr] = label;
+                }
+            });
+        });
+        return merged;
+    },
+
+    getEventsByDateMap: (events?: CalendarEvent[]): Map<string, CalendarEvent[]> => {
+        const map = new Map<string, CalendarEvent[]>();
+        if (!events || events.length === 0) return map;
+        events.forEach(ev => {
+            if (!ev.startDate || !ev.endDate) return;
+            Logic.expandEventDates(ev).forEach(dateStr => {
+                const list = map.get(dateStr) || [];
+                list.push(ev);
+                map.set(dateStr, list);
+            });
+        });
+        return map;
+    },
+
+    getEventCategoryStyle: (category: CalendarEventCategory) => {
+        switch (category) {
+            case 'travel':
+                return {
+                    bg: 'bg-[#00897B]',
+                    softBg: 'bg-[#00897B]/12',
+                    border: 'border-[#00897B]/35',
+                    text: 'text-[#00695C]',
+                    hex: '#00897B',
+                    dot: 'bg-[#00897B]'
+                };
+            case 'event':
+                return {
+                    bg: 'bg-[#F59E0B]',
+                    softBg: 'bg-[#F59E0B]/15',
+                    border: 'border-[#F59E0B]/40',
+                    text: 'text-[#B45309]',
+                    hex: '#F59E0B',
+                    dot: 'bg-[#F59E0B]'
+                };
+            case 'no_lesson':
+            default:
+                return {
+                    bg: 'bg-[#5E35B1]',
+                    softBg: 'bg-[#5E35B1]/12',
+                    border: 'border-[#5E35B1]/35',
+                    text: 'text-[#4527A0]',
+                    hex: '#5E35B1',
+                    dot: 'bg-[#5E35B1]'
+                };
+        }
+    },
 
     // Uses explicit user-selected color when set, else stable color hash based on ID
     getApptColor: (appt: Appointment) => {

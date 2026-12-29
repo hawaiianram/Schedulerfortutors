@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Appointment, PersonalHolidays, Language } from '../types';
+import { Appointment, PersonalHolidays, CalendarEvent, Language } from '../types';
 import { CONSTANTS } from '../constants';
 import { Logic } from '../utils/helpers';
 import {
@@ -16,7 +16,8 @@ import {
     Sparkles,
     RotateCcw,
     Flag,
-    ArrowRightLeft
+    ArrowRightLeft,
+    Plane
 } from 'lucide-react';
 
 interface ScheduledEntry {
@@ -39,6 +40,7 @@ interface Props {
     appointments: Appointment[];
     allAppointments?: Appointment[];
     personalHolidays: PersonalHolidays;
+    events?: CalendarEvent[];
     academicYearStart: number;
     weekIndex: number;
     onWeekIndexChange: (idx: number) => void;
@@ -53,6 +55,7 @@ export const WeekByWeekView: React.FC<Props> = ({
     appointments,
     allAppointments,
     personalHolidays,
+    events = [],
     academicYearStart,
     weekIndex,
     onWeekIndexChange,
@@ -63,6 +66,7 @@ export const WeekByWeekView: React.FC<Props> = ({
     lang
 }) => {
     const conflictPool = allAppointments || appointments;
+    const eventsByDate = useMemo(() => Logic.getEventsByDateMap(events), [events]);
     const t = CONSTANTS.TRANSLATIONS[lang];
     const yearMin = `${academicYearStart}-04-01`;
     const yearMax = `${academicYearStart + 1}-03-31`;
@@ -257,6 +261,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                 inYear,
                 natHol,
                 persHol,
+                dayEvents: inYear ? (eventsByDate.get(dateStr) || []) : [],
                 isObon,
                 isSummer,
                 entries,
@@ -265,7 +270,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                 layoutMap
             };
         });
-    }, [currentWeek, yearMin, yearMax, nationalHolidays, personalHolidays, scheduleMap, fullScheduleMap, appointments, scheduledCounts, academicYearStart]);
+    }, [currentWeek, yearMin, yearMax, nationalHolidays, personalHolidays, eventsByDate, scheduleMap, fullScheduleMap, appointments, scheduledCounts, academicYearStart]);
 
     // Week summary counts
     const weekSummary = useMemo(() => {
@@ -622,18 +627,24 @@ export const WeekByWeekView: React.FC<Props> = ({
                             s => s.appt.startHour >= CONSTANTS.START_HOUR && s.appt.startHour < CONSTANTS.END_HOUR
                         );
 
+                        const blockingEvent = day.dayEvents.find(e => e.blocksLessons);
+                        const infoEvent = day.dayEvents.find(e => !e.blocksLessons);
+                        const blockStyle = blockingEvent ? Logic.getEventCategoryStyle(blockingEvent.category) : null;
+
                         let headerBg = 'bg-[#EBEFF3] text-[#374355]';
                         if (!day.inYear) headerBg = 'bg-gray-100 text-[#ADB9C9]';
+                        else if (blockingEvent && blockStyle) headerBg = `${blockStyle.bg} text-white`;
                         else if (day.persHol) headerBg = 'bg-[#374355] text-white';
                         else if (day.natHol) headerBg = 'bg-[#D1335B]/15 text-[#D1335B]';
                         else if (hasDayConflict) headerBg = 'bg-[#D1335B]/10 text-[#D1335B]';
+                        else if (infoEvent) headerBg = 'bg-[#F59E0B]/20 text-[#92400E]';
                         else if (isToday) headerBg = 'bg-[#0081D5]/15 text-[#0081D5]';
                         else if (day.isObon) headerBg = 'bg-[#FF9947]/20 text-[#d97526]';
 
                         return (
                             <div
                                 key={day.dateStr}
-                                className={`flex-1 border-r border-[#ADB9C9] min-w-[140px] relative flex flex-col ${!day.inYear ? 'bg-gray-50/70' : day.persHol ? 'bg-slate-100/80' : day.natHol ? 'bg-[#D1335B]/[0.03]' : day.isSummer ? 'bg-[#FF9947]/[0.03]' : 'bg-white'}`}
+                                className={`flex-1 border-r border-[#ADB9C9] min-w-[140px] relative flex flex-col ${!day.inYear ? 'bg-gray-50/70' : blockingEvent ? 'bg-teal-50/40' : day.persHol ? 'bg-slate-100/80' : day.natHol ? 'bg-[#D1335B]/[0.03]' : infoEvent ? 'bg-[#F59E0B]/[0.04]' : day.isSummer ? 'bg-[#FF9947]/[0.03]' : 'bg-white'}`}
                             >
                                 {/* Day Header */}
                                 <div className={`h-14 border-b border-[#ADB9C9] px-1.5 flex flex-col items-center justify-center sticky top-0 z-10 shadow-sm box-border ${headerBg}`}>
@@ -646,16 +657,25 @@ export const WeekByWeekView: React.FC<Props> = ({
                                             <AlertTriangle size={12} className="text-[#D1335B] animate-pulse" />
                                         )}
                                     </div>
-                                    <div className="text-[10px] truncate max-w-full leading-tight mt-0.5 font-medium opacity-90">
+                                    <div className="text-[10px] truncate max-w-full leading-tight mt-0.5 font-medium opacity-95">
                                         {!day.inYear && t.outside_year}
-                                        {day.inYear && day.persHol && (
+                                        {day.inYear && blockingEvent && (
+                                            <span className="flex items-center gap-1">
+                                                {blockingEvent.category === 'travel' ? <Plane size={9} /> : <CalendarOff size={9} />}
+                                                {blockingEvent.title}
+                                            </span>
+                                        )}
+                                        {day.inYear && !blockingEvent && day.persHol && (
                                             <span className="flex items-center gap-1"><CalendarOff size={9} /> {day.persHol}</span>
                                         )}
-                                        {day.inYear && !day.persHol && day.natHol && (
+                                        {day.inYear && !blockingEvent && !day.persHol && day.natHol && (
                                             <span className="flex items-center gap-1"><Flag size={9} /> {day.natHol}</span>
                                         )}
-                                        {day.inYear && !day.persHol && !day.natHol && day.isObon && t.obon_label}
-                                        {day.inYear && !day.persHol && !day.natHol && !day.isObon && day.isSummer && t.summer_label}
+                                        {day.inYear && !blockingEvent && !day.persHol && !day.natHol && infoEvent && (
+                                            <span className="flex items-center gap-1"><Sparkles size={9} /> {infoEvent.title}</span>
+                                        )}
+                                        {day.inYear && !blockingEvent && !day.persHol && !day.natHol && !infoEvent && day.isObon && t.obon_label}
+                                        {day.inYear && !blockingEvent && !day.persHol && !day.natHol && !infoEvent && !day.isObon && day.isSummer && t.summer_label}
                                     </div>
                                     {offGridScheduled.length > 0 && (
                                         <button
