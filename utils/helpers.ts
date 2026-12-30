@@ -2116,6 +2116,7 @@ export const Logic = {
         const endKey = params.endDate >= startKey && params.endDate <= yearMax ? params.endDate : yearMax;
 
         const nationalHolidays = Logic.getAcademicYearHolidays(academicYearStart);
+        const client = params.clientId ? activeClientsMap.get(params.clientId) : undefined;
         const scheduleMap = Logic.buildScheduleMapByDate(
             existingAppointments,
             personalHolidays,
@@ -2131,6 +2132,7 @@ export const Logic = {
         let blockedByHoliday = 0;
         let blockedByObon = 0;
         let blockedBySummer = 0;
+        let blockedByClient = 0;
 
         const startObj = Logic.parseLocalDate(startKey);
         const endObj = Logic.parseLocalDate(endKey);
@@ -2145,18 +2147,27 @@ export const Logic = {
 
             const effectiveWeeks = Logic.getEffectiveWeeksOfMonth(params, dow);
             const occ = Math.floor((dayNum - 1) / 7) + 1;
-            const matchesFreq = effectiveWeeks.length >= 5 || effectiveWeeks.includes(occ);
+            const matchesBaseWeeks = effectiveWeeks.length >= 5 || effectiveWeeks.includes(occ);
+            const matchesFreq = matchesBaseWeeks && !(client?.skipFifthWeek && occ === 5);
 
-            if (params.skipHolidays && (nationalHolidays[dateStr] || personalHolidays[dateStr])) {
+            if (params.skipHolidays && personalHolidays[dateStr]) {
                 if (matchesFreq) blockedByHoliday++;
                 continue;
             }
-            if (params.skipObon && Logic.isObon(month, dayNum)) {
+            if (params.skipHolidays && (!client || client.skipNationalHolidays !== false) && nationalHolidays[dateStr]) {
+                if (matchesFreq) blockedByHoliday++;
+                continue;
+            }
+            if (params.skipObon && (!client || client.observeObon !== false) && Logic.isObon(month, dayNum)) {
                 if (matchesFreq) blockedByObon++;
                 continue;
             }
-            if (params.observeSummerVacation && Logic.isSummerVacation(month, dayNum)) {
+            if ((params.observeSummerVacation || Boolean(client?.observeSummerVacation)) && Logic.isSummerVacation(month, dayNum)) {
                 if (matchesFreq) blockedBySummer++;
+                continue;
+            }
+            if (client && Logic.isDateInClientBlackouts(client, dateStr)) {
+                if (matchesFreq) blockedByClient++;
                 continue;
             }
 
@@ -2252,6 +2263,7 @@ export const Logic = {
                 blockedByHoliday,
                 blockedByObon,
                 blockedBySummer,
+                blockedByClient,
                 blockedByConflict: preferredConflict.length,
                 availablePreferredFree: preferredFree.length,
                 availablePreferredTotal: preferredFree.length + preferredConflict.length,

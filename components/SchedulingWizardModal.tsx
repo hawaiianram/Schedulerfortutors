@@ -3,6 +3,7 @@ import {
     Appointment,
     AutoScheduleParams,
     AutoScheduleCandidate,
+    ClientProfile,
     PersonalHolidays,
     Language
 } from '../types';
@@ -21,13 +22,15 @@ import {
     Sparkles,
     Palmtree,
     ShieldCheck,
-    ExternalLink
+    ExternalLink,
+    Building2
 } from 'lucide-react';
 import { MiniCalendarDatePicker } from './MiniCalendarDatePicker';
 import { WeeksOfMonthPicker } from './WeeksOfMonthPicker';
 
 interface Props {
     appointments: Appointment[];
+    clients?: ClientProfile[];
     personalHolidays: PersonalHolidays;
     academicYearStart: number;
     initialAppt?: Appointment | null;
@@ -38,6 +41,7 @@ interface Props {
 
 export const SchedulingWizardModal: React.FC<Props> = ({
     appointments,
+    clients = [],
     personalHolidays,
     academicYearStart,
     initialAppt,
@@ -49,28 +53,32 @@ export const SchedulingWizardModal: React.FC<Props> = ({
     const yearMin = `${academicYearStart}-04-01`;
     const yearMax = `${academicYearStart + 1}-03-31`;
 
-    const buildParamsFromAppt = (source?: Appointment | null): AutoScheduleParams => ({
-        existingId: source?.id,
-        title: source?.title || '',
-        location: source?.location || '',
-        daysOfWeek: source?.daysOfWeek?.length ? [...source.daysOfWeek] : [1],
-        frequency: source?.frequency || 'Weekly',
-        ...(source?.dayFrequencies ? { dayFrequencies: { ...source.dayFrequencies } } : {}),
-        ...(source?.weeksOfMonth && source.weeksOfMonth.length > 0 ? { weeksOfMonth: [...source.weeksOfMonth] } : {}),
-        startHour: source?.startHour ?? 16,
-        startMinute: source?.startMinute ?? 0,
-        durationMinutes: source?.durationMinutes ?? 45,
-        targetLessons: source?.targetLessons ?? 35,
-        startDate: yearMin,
-        endDate: yearMax,
-        skipHolidays: true,
-        skipObon: true,
-        observeSummerVacation: source?.observeSummerVacation ?? false,
-        avoidConflicts: true,
-        allowExtraWeeks: true,
-        allowConflictFallback: true,
-        distribution: 'even'
-    });
+    const buildParamsFromAppt = (source?: Appointment | null): AutoScheduleParams => {
+        const linkedClient = source?.clientId ? clients.find(c => c.id === source.clientId) : undefined;
+        return {
+            existingId: source?.id,
+            title: source?.title || '',
+            location: source?.location || '',
+            clientId: source?.clientId || undefined,
+            daysOfWeek: source?.daysOfWeek?.length ? [...source.daysOfWeek] : [1],
+            frequency: source?.frequency || 'Weekly',
+            ...(source?.dayFrequencies ? { dayFrequencies: { ...source.dayFrequencies } } : {}),
+            ...(source?.weeksOfMonth && source.weeksOfMonth.length > 0 ? { weeksOfMonth: [...source.weeksOfMonth] } : {}),
+            startHour: source?.startHour ?? 16,
+            startMinute: source?.startMinute ?? 0,
+            durationMinutes: source?.durationMinutes ?? 45,
+            targetLessons: source?.targetLessons ?? 35,
+            startDate: yearMin,
+            endDate: yearMax,
+            skipHolidays: true,
+            skipObon: linkedClient ? linkedClient.observeObon !== false : true,
+            observeSummerVacation: Boolean(source?.observeSummerVacation || linkedClient?.observeSummerVacation),
+            avoidConflicts: true,
+            allowExtraWeeks: true,
+            allowConflictFallback: true,
+            distribution: 'even'
+        };
+    };
 
     const isInitialExisting = Boolean(
         initialAppt && appointments.some(a => a.id === initialAppt.id)
@@ -97,7 +105,8 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                 ...prev,
                 existingId: undefined,
                 title: '',
-                location: ''
+                location: '',
+                clientId: undefined
             }));
         }
     };
@@ -121,9 +130,21 @@ export const SchedulingWizardModal: React.FC<Props> = ({
         });
     };
 
+    const selectedClient = useMemo(
+        () => (params.clientId ? clients.find(c => c.id === params.clientId) : undefined),
+        [params.clientId, clients]
+    );
+
+    const selectedClientBlackoutSummary = useMemo(() => {
+        if (!selectedClient) return null;
+        const ruleCount = (selectedClient.recurringBlackouts || []).length + (selectedClient.oneOffBlackouts || []).length;
+        const dayCount = Object.keys(Logic.getClientBlackoutMap(selectedClient, academicYearStart)).length;
+        return { ruleCount, dayCount };
+    }, [selectedClient, academicYearStart]);
+
     const result = useMemo(() => {
         return Logic.autoScheduleLessons(params, appointments, personalHolidays, academicYearStart);
-    }, [params, appointments, personalHolidays, academicYearStart]);
+    }, [params, appointments, personalHolidays, academicYearStart, clients]);
 
     const handleGoToPreview = () => {
         setSelectedDates(new Set(result.defaultSelectedDates));
@@ -193,6 +214,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             textbooks: existingAppt?.textbooks ? [...existingAppt.textbooks] : (initialAppt?.textbooks ? [...initialAppt.textbooks] : []),
             tags: existingAppt?.tags ? [...existingAppt.tags] : (initialAppt?.tags ? [...initialAppt.tags] : []),
             color: existingAppt?.color ?? initialAppt?.color,
+            clientId: params.clientId || undefined,
             observeSummerVacation: params.observeSummerVacation,
             excludedDates: [],
             additionalDates: [],
@@ -349,6 +371,62 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                     />
                                 </div>
                             </div>
+
+                            {/* Client selector (auto-applies client blackout rules) */}
+                            {clients.length > 0 && (
+                                <div className="bg-[#5E35B1]/5 border border-[#5E35B1]/25 rounded-xl px-4 py-3 space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <label className="text-xs font-bold text-[#5E35B1] flex items-center gap-1.5">
+                                            <Building2 size={13} /> {t.wizard_client_label}
+                                        </label>
+                                        {selectedClient && selectedClientBlackoutSummary && (selectedClientBlackoutSummary.dayCount > 0 || selectedClient.skipFifthWeek || selectedClient.observeSummerVacation) && (
+                                            <span className="text-[11px] font-bold text-[#5E35B1] bg-white/80 border border-[#5E35B1]/20 px-2 py-0.5 rounded-full">
+                                                {t.wizard_client_rules_applied}
+                                                {selectedClientBlackoutSummary.dayCount > 0 ? ` · ${selectedClientBlackoutSummary.dayCount} ${t.client_blackout_days_count}` : ''}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <select
+                                        value={params.clientId || ''}
+                                        onChange={e => {
+                                            const nextId = e.target.value || undefined;
+                                            const nextClient = nextId ? clients.find(c => c.id === nextId) : undefined;
+                                            setParams(prev => ({
+                                                ...prev,
+                                                clientId: nextId,
+                                                location: !prev.location && nextClient?.defaultLocation ? nextClient.defaultLocation : prev.location,
+                                                skipObon: nextClient ? nextClient.observeObon !== false : prev.skipObon,
+                                                observeSummerVacation: nextClient ? Boolean(nextClient.observeSummerVacation) : prev.observeSummerVacation
+                                            }));
+                                        }}
+                                        className="w-full border border-[#5E35B1]/30 rounded-lg px-3 py-2 text-sm bg-white text-[#374355] font-medium focus:ring-2 focus:ring-[#5E35B1]/40 outline-none"
+                                    >
+                                        <option value="">{t.wizard_no_client}</option>
+                                        {[...clients].sort((a, b) => a.name.localeCompare(b.name)).map(c => (
+                                            <option key={c.id} value={c.id}>{c.name}</option>
+                                        ))}
+                                    </select>
+                                    {selectedClient && (
+                                        <div className="flex flex-wrap gap-1.5 text-[10px] font-bold text-[#5E35B1]">
+                                            {selectedClient.skipFifthWeek && (
+                                                <span className="px-2 py-0.5 rounded bg-white border border-[#5E35B1]/25">
+                                                    {t.client_skip_fifth_week}
+                                                </span>
+                                            )}
+                                            {(selectedClient.recurringBlackouts || []).map(r => (
+                                                <span key={r.id} className="px-2 py-0.5 rounded bg-white border border-[#5E35B1]/25">
+                                                    {r.label} ({Logic.formatRecurringBlackoutRange(r)})
+                                                </span>
+                                            ))}
+                                            {(selectedClient.oneOffBlackouts || []).map(b => (
+                                                <span key={b.id} className="px-2 py-0.5 rounded bg-white border border-[#5E35B1]/25">
+                                                    {b.label} ({b.startDate === b.endDate ? b.startDate : `${b.startDate}–${b.endDate}`})
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
                             {/* Days of Week */}
                             <div>
@@ -534,6 +612,11 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                             <strong className="text-[#03BD5B]">{result.stats.availableExtraFree}</strong> {t.wizard_extra_free}
                                         </span>
                                     )}
+                                    {result.stats.blockedByClient > 0 && (
+                                        <span className="text-[#5E35B1] font-bold">
+                                            {t.wizard_blocked_client}: {result.stats.blockedByClient}
+                                        </span>
+                                    )}
                                     {result.stats.blockedByConflict > 0 && (
                                         <span className="text-[#D1335B] font-bold flex items-center gap-1">
                                             <AlertTriangle size={13} />
@@ -587,6 +670,9 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                             <span>{t.wizard_blocked_hol}: <strong>{result.stats.blockedByHoliday}</strong></span>
                                             <span>{t.wizard_blocked_obon}: <strong>{result.stats.blockedByObon}</strong></span>
                                             <span>{t.wizard_blocked_summer}: <strong>{result.stats.blockedBySummer}</strong></span>
+                                            {result.stats.blockedByClient > 0 && (
+                                                <span className="text-[#5E35B1]">{t.wizard_blocked_client}: <strong>{result.stats.blockedByClient}</strong></span>
+                                            )}
                                             <span>{t.wizard_blocked_conflict}: <strong>{result.stats.blockedByConflict}</strong></span>
                                         </div>
                                     </div>

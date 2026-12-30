@@ -1774,6 +1774,7 @@ export default function App() {
                 {isWizardOpen && (
                     <SchedulingWizardModal
                         appointments={appointments}
+                        clients={clients}
                         personalHolidays={effectiveHolidays}
                         academicYearStart={activeYear}
                         initialAppt={wizardTargetAppt}

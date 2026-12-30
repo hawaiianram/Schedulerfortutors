@@ -126,6 +126,7 @@ export interface AutoScheduleParams {
     existingId?: string;
     title: string;
     location: string;
+    clientId?: string;
     daysOfWeek: number[];
     frequency: 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly';
     dayFrequencies?: Record<number, 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly'>;
@@ -160,6 +161,7 @@ export interface AutoScheduleResult {
         blockedByHoliday: number;
         blockedByObon: number;
         blockedBySummer: number;
+        blockedByClient: number;
         blockedByConflict: number;
         availablePreferredFree: number;
         availablePreferredTotal: number;

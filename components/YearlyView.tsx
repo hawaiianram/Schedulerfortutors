@@ -118,6 +118,29 @@ export const YearlyView: React.FC<Props> = ({
         return m;
     }, [clients]);
 
+    const activeClient = useMemo(
+        () => (clientFilter !== 'all' && clientFilter !== '__none__' ? clientMap.get(clientFilter) : undefined),
+        [clientFilter, clientMap]
+    );
+
+    const activeClientBlackoutMap = useMemo(
+        () => (activeClient ? Logic.getClientBlackoutMap(activeClient, academicYearStart) : {}),
+        [activeClient, academicYearStart]
+    );
+
+    const clientBlackoutsByDate = useMemo(() => {
+        const map = new Map<string, Array<{ clientId: string; clientName: string; label: string }>>();
+        clients.forEach(c => {
+            const bMap = Logic.getClientBlackoutMap(c, academicYearStart);
+            Object.entries(bMap).forEach(([dateStr, label]) => {
+                const arr = map.get(dateStr) || [];
+                arr.push({ clientId: c.id, clientName: c.name, label });
+                map.set(dateStr, arr);
+            });
+        });
+        return map;
+    }, [clients, academicYearStart]);
+
     useEffect(() => {
         if (selectedDate) {
             setHolidayLabelDraft(personalHolidays[selectedDate] || '');
@@ -479,14 +502,21 @@ export const YearlyView: React.FC<Props> = ({
         if (hasConflict) return { className: 'bg-[#D1335B] text-white font-bold animate-pulse cursor-pointer shadow-sm ring-2 ring-[#D1335B]/50' };
 
         const hasInfoEvent = dayEvents.length > 0;
+        const clientBlackoutLabel = activeClientBlackoutMap[dateStr];
 
         if (displayLessons.length > 0) {
             const appt = displayLessons[0];
             const color = Logic.getApptColor(appt);
 
             return {
-                className: `font-bold cursor-pointer hover:bg-gray-50 border-b-4 ${hasInfoEvent ? 'ring-2 ring-[#F59E0B]/70 ring-inset bg-[#F59E0B]/10' : (isSummer ? 'bg-[#FF9947]/5' : '')}`,
+                className: `font-bold cursor-pointer hover:bg-gray-50 border-b-4 ${clientBlackoutLabel ? 'bg-[#5E35B1]/10 ring-1 ring-[#5E35B1]/40 ring-inset' : (hasInfoEvent ? 'ring-2 ring-[#F59E0B]/70 ring-inset bg-[#F59E0B]/10' : (isSummer ? 'bg-[#FF9947]/5' : ''))}`,
                 style: { color: color.hex, borderColor: color.hex }
+            };
+        }
+
+        if (clientBlackoutLabel) {
+            return {
+                className: 'bg-[#5E35B1]/15 text-[#5E35B1] font-bold cursor-pointer hover:bg-[#5E35B1]/25 ring-1 ring-[#5E35B1]/30 ring-inset'
             };
         }
 
@@ -807,6 +837,18 @@ export const YearlyView: React.FC<Props> = ({
                     </div>
                 )}
 
+                {activeClient && Object.keys(activeClientBlackoutMap).length > 0 && (
+                    <div className="mb-4 px-3 py-2 rounded-lg bg-[#5E35B1]/10 border border-[#5E35B1]/25 flex flex-wrap items-center justify-between gap-2 text-xs text-[#5E35B1]">
+                        <span className="inline-flex items-center gap-2 font-bold">
+                            <span className="w-3 h-3 rounded bg-[#5E35B1]/25 border border-[#5E35B1]/50 inline-block" />
+                            {activeClient.name} — {t.client_blackout_legend}
+                        </span>
+                        <span className="font-bold">
+                            {Object.keys(activeClientBlackoutMap).length} {t.client_blackout_days_count}
+                        </span>
+                    </div>
+                )}
+
                 <div className="flex flex-col xl:flex-row gap-4 lg:gap-6 items-start">
                     {/* Calendar Grid */}
                     <div className="flex-1 w-full grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-6">
@@ -837,10 +879,14 @@ export const YearlyView: React.FC<Props> = ({
                                             const hasInfoDot = dayEvents.some(e => !e.blocksLessons);
                                             const subEntries = subEntriesByDate.get(dateStr) || [];
                                             const hasSubDot = subEntries.length > 0;
+                                            const dateBlackouts = (clientBlackoutsByDate.get(dateStr) || []).filter(b =>
+                                                !activeClient || b.clientId === activeClient.id
+                                            );
                                             const tooltipParts = [
                                                 nationalHolidays[dateStr],
                                                 personalHolidays[dateStr],
                                                 ...dayEvents.map(e => e.title),
+                                                ...dateBlackouts.map(b => `${b.clientName}: ${b.label}`),
                                                 ...subEntries.map(s => s.name ? `${t.sub_with_name} ${s.name} (${s.title})` : `${t.sub_dispatched_legend} (${s.title})`)
                                             ].filter(Boolean);
                                             return (
@@ -997,6 +1043,26 @@ export const YearlyView: React.FC<Props> = ({
                                 </div>
                             )}
                         </div>
+
+                        {/* Client Blackouts active on this date */}
+                        {(() => {
+                            const activeDateBlackouts = (clientBlackoutsByDate.get(selectedDate) || []).filter(b =>
+                                !activeClient || b.clientId === activeClient.id
+                            );
+                            if (activeDateBlackouts.length === 0) return null;
+                            return (
+                                <div className="mb-4 p-3 rounded-lg bg-[#5E35B1]/10 border border-[#5E35B1]/25 space-y-1">
+                                    <div className="text-[11px] font-bold text-[#5E35B1] flex items-center gap-1.5">
+                                        <Building2 size={13} /> {t.client_blackout_legend}
+                                    </div>
+                                    {activeDateBlackouts.map(b => (
+                                        <div key={b.clientId} className="text-xs text-[#374355] pl-5">
+                                            <strong className="text-[#5E35B1]">{b.clientName}</strong>: {b.label}
+                                        </div>
+                                    ))}
+                                </div>
+                            );
+                        })()}
 
                         {/* Events on this date + Quick Add Event / Range */}
                         <div className="mb-4 space-y-2">
@@ -1192,6 +1258,14 @@ export const YearlyView: React.FC<Props> = ({
                                                                     </span>
                                                                 )}
                                                                 {isAdded && <span className="text-[#03BD5B] font-bold bg-[#03BD5B]/10 px-1 rounded flex items-center gap-1"><PlusCircle size={10} /> Manual</span>}
+                                                                {!isScheduled && appt.clientId && (() => {
+                                                                    const b = (clientBlackoutsByDate.get(selectedDate) || []).find(item => item.clientId === appt.clientId);
+                                                                    return b ? (
+                                                                        <span className="text-[#5E35B1] font-bold bg-[#5E35B1]/10 px-1.5 rounded">
+                                                                            {b.label}
+                                                                        </span>
+                                                                    ) : null;
+                                                                })()}
                                                                 {isClashing && <span className="text-[#D1335B] font-bold flex items-center gap-1"><AlertTriangle size={10} /> {t.conflict}</span>}
                                                             </div>
                                                         </div>
