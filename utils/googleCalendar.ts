@@ -47,10 +47,12 @@ export interface CalendarSyncOptions {
 
 export class CalendarApiError extends Error {
     status: number;
-    constructor(message: string, status: number) {
+    reason?: string;
+    constructor(message: string, status: number, reason?: string) {
         super(message);
         this.name = 'CalendarApiError';
         this.status = status;
+        this.reason = reason;
     }
 }
 
@@ -66,13 +68,16 @@ const calendarFetch = async (
     retries = 3
 ): Promise<any> => {
     for (let attempt = 0; attempt <= retries; attempt++) {
+        const headers: Record<string, string> = {
+            Authorization: `Bearer ${accessToken}`,
+            ...(init.headers as Record<string, string> || {})
+        };
+        if (init.body && !headers['Content-Type']) {
+            headers['Content-Type'] = 'application/json';
+        }
         const res = await fetch(url, {
             ...init,
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-                ...(init.headers || {})
-            }
+            headers
         });
 
         if (res.status === 204) return null;
@@ -84,13 +89,18 @@ const calendarFetch = async (
 
         if (!res.ok) {
             let msg = `Google Calendar request failed (${res.status}).`;
+            let reason: string | undefined;
             try {
                 const errBody = await res.json();
                 if (errBody?.error?.message) msg = errBody.error.message;
+                reason =
+                    errBody?.error?.details?.[0]?.reason ||
+                    errBody?.error?.errors?.[0]?.reason ||
+                    errBody?.error?.status;
             } catch {
                 // Keep default message
             }
-            throw new CalendarApiError(msg, res.status);
+            throw new CalendarApiError(msg, res.status, reason);
         }
 
         return res.json();

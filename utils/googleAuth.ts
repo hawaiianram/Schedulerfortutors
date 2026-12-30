@@ -29,8 +29,12 @@ const persistenceReady = setPersistence(auth, browserSessionPersistence).catch((
 
 const provider = new GoogleAuthProvider();
 GOOGLE_SCOPES.forEach(scope => provider.addScope(scope));
+provider.setCustomParameters({
+    prompt: 'consent',
+    include_granted_scopes: 'true'
+});
 
-// Keep Google Sheets OAuth access token strictly in memory (never localStorage/sessionStorage).
+// Keep Google Workspace OAuth access token strictly in memory (never localStorage/sessionStorage).
 let isSigningIn = false;
 let cachedAccessToken: string | null = null;
 
@@ -89,7 +93,16 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 
         let result;
         if (currentUser && hasGoogleLinked) {
-            result = await reauthenticateWithPopup(currentUser, provider);
+            try {
+                result = await reauthenticateWithPopup(currentUser, provider);
+            } catch (err: unknown) {
+                const code = (err as { code?: string })?.code;
+                if (code === 'auth/user-mismatch' || code === 'auth/invalid-credential') {
+                    result = await signInWithPopup(auth, provider);
+                } else {
+                    throw err;
+                }
+            }
         } else if (currentUser) {
             try {
                 result = await linkWithPopup(currentUser, provider);
@@ -107,7 +120,7 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 
         const credential = GoogleAuthProvider.credentialFromResult(result);
         if (!credential?.accessToken) {
-            throw new Error('Could not obtain a Google Sheets access token.');
+            throw new Error('Could not obtain a Google access token.');
         }
         cachedAccessToken = credential.accessToken;
         return { user: result.user, accessToken: cachedAccessToken };

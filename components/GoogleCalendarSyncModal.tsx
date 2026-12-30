@@ -67,8 +67,10 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
     const [calError, setCalError] = useState<string | null>(null);
     const [needsReconnect, setNeedsReconnect] = useState(false);
 
-    // Routing mode
-    const [routingMode, setRoutingMode] = useState<'single' | 'per_client'>('per_client');
+    // Routing mode: default to single calendar when no client has a saved calendar yet
+    const [routingMode, setRoutingMode] = useState<'single' | 'per_client'>(() =>
+        clients.some(c => Boolean(c.googleCalendarId)) ? 'per_client' : 'single'
+    );
     const [singleCalendarId, setSingleCalendarId] = useState<string>('');
     const [clientCalendarMap, setClientCalendarMap] = useState<Record<string, string>>(() => {
         const init: Record<string, string> = {};
@@ -121,6 +123,40 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
         return groups;
     }, [appointments, clients, clientsById, t.gcal_unassigned]);
 
+    const handleCalendarError = (err: any, fallback: string) => {
+        if (err instanceof CalendarApiError) {
+            const msg = err.message || fallback;
+            const lowerMsg = msg.toLowerCase();
+            const isApiDisabled =
+                err.reason === 'SERVICE_DISABLED' ||
+                err.reason === 'accessNotConfigured' ||
+                lowerMsg.includes('has not been used in project') ||
+                lowerMsg.includes('is disabled');
+            if (isApiDisabled) {
+                setNeedsReconnect(false);
+                setCalError(
+                    lang === 'ja'
+                        ? `Google Cloud側で Google Calendar API が有効になっていません。詳細: ${msg}`
+                        : `Google Calendar API is not enabled on your Google Cloud project yet. Details: ${msg}`
+                );
+                return;
+            }
+            if (
+                err.status === 401 ||
+                err.reason === 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' ||
+                err.reason === 'insufficientPermissions' ||
+                lowerMsg.includes('insufficient')
+            ) {
+                setNeedsReconnect(true);
+                setCalError(`${t.gcal_reconnect_notice} (${msg})`);
+                return;
+            }
+            setCalError(`${msg} (HTTP ${err.status})`);
+            return;
+        }
+        setCalError(err?.message || fallback);
+    };
+
     const loadCalendars = async (accessToken: string) => {
         setLoadingCals(true);
         setCalError(null);
@@ -133,12 +169,7 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
                 setSingleCalendarId(primary.id);
             }
         } catch (err: any) {
-            if (err instanceof CalendarApiError && (err.status === 401 || err.status === 403)) {
-                setNeedsReconnect(true);
-                setCalError(t.gcal_reconnect_notice);
-            } else {
-                setCalError(err?.message || 'Failed to load Google Calendars.');
-            }
+            handleCalendarError(err, 'Failed to load Google Calendars.');
         } finally {
             setLoadingCals(false);
         }
@@ -156,8 +187,11 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
         setCalError(null);
         try {
             const res = await googleSignIn();
+            const sameToken = res.accessToken === token;
             onAuthChange(res.user, res.accessToken);
-            await loadCalendars(res.accessToken);
+            if (sameToken) {
+                await loadCalendars(res.accessToken);
+            }
         } catch (err: any) {
             setAuthError(err?.message || 'Sign-in was cancelled or blocked. Please allow pop-ups and try again.');
         } finally {
@@ -242,12 +276,7 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
             }
             setPlans(nextPlans);
         } catch (err: any) {
-            if (err instanceof CalendarApiError && (err.status === 401 || err.status === 403)) {
-                setNeedsReconnect(true);
-                setCalError(t.gcal_reconnect_notice);
-            } else {
-                setCalError(err?.message || 'Could not preview Google Calendar changes.');
-            }
+            handleCalendarError(err, 'Could not preview Google Calendar changes.');
         } finally {
             setIsPlanning(false);
         }
@@ -286,12 +315,7 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
                 'success'
             );
         } catch (err: any) {
-            if (err instanceof CalendarApiError && (err.status === 401 || err.status === 403)) {
-                setNeedsReconnect(true);
-                setCalError(t.gcal_reconnect_notice);
-            } else {
-                setCalError(err?.message || 'Google Calendar sync failed.');
-            }
+            handleCalendarError(err, 'Google Calendar sync failed.');
         } finally {
             setIsSyncing(false);
             setProgress(null);
