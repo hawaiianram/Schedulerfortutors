@@ -33,7 +33,8 @@ const CLASSES_HEADERS = [
     'tags',
     'color',
     'substituteTeachers',
-    'clientId'
+    'clientId',
+    'programId'
 ];
 
 const CLIENTS_HEADERS = [
@@ -48,7 +49,11 @@ const CLIENTS_HEADERS = [
     'observeObon',
     'observeSummerVacation',
     'recurringBlackouts',
-    'oneOffBlackouts'
+    'oneOffBlackouts',
+    'skipFifthWeek',
+    'calendarPrefix',
+    'exportFooter',
+    'programQuotas'
 ];
 
 const HOLIDAYS_HEADERS = ['year', 'date', 'label', 'type'];
@@ -130,7 +135,8 @@ export const computeSyncFingerprint = (
                         ? Object.keys(a.substituteTeachers).sort().map(k => [k, a.substituteTeachers![k]])
                         : [],
                     isSubstitute: Boolean(a.isSubstitute),
-                    clientId: a.clientId || ''
+                    clientId: a.clientId || '',
+                    programId: a.programId || ''
                 }))
                 .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -165,7 +171,11 @@ export const computeSyncFingerprint = (
             observeObon: c.observeObon !== false,
             observeSummerVacation: Boolean(c.observeSummerVacation),
             recurringBlackouts: [...(c.recurringBlackouts || [])].sort((a, b) => a.id.localeCompare(b.id)),
-            oneOffBlackouts: [...(c.oneOffBlackouts || [])].sort((a, b) => a.id.localeCompare(b.id))
+            oneOffBlackouts: [...(c.oneOffBlackouts || [])].sort((a, b) => a.id.localeCompare(b.id)),
+            skipFifthWeek: Boolean(c.skipFifthWeek),
+            calendarPrefix: c.calendarPrefix || '',
+            exportFooter: c.exportFooter || '',
+            programQuotas: [...(c.programQuotas || [])].sort((a, b) => a.id.localeCompare(b.id))
         }))
         .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -409,7 +419,11 @@ export const buildSheetRowsFromStore = (
             c.observeObon !== false,
             Boolean(c.observeSummerVacation),
             c.recurringBlackouts && c.recurringBlackouts.length > 0 ? JSON.stringify(c.recurringBlackouts) : '',
-            c.oneOffBlackouts && c.oneOffBlackouts.length > 0 ? JSON.stringify(c.oneOffBlackouts) : ''
+            c.oneOffBlackouts && c.oneOffBlackouts.length > 0 ? JSON.stringify(c.oneOffBlackouts) : '',
+            Boolean(c.skipFifthWeek),
+            c.calendarPrefix || '',
+            c.exportFooter || '',
+            c.programQuotas && c.programQuotas.length > 0 ? JSON.stringify(c.programQuotas) : ''
         ]);
     });
     const holidaysRows: (string | number)[][] = [HOLIDAYS_HEADERS];
@@ -460,7 +474,8 @@ export const buildSheetRowsFromStore = (
                 appt.substituteTeachers && Object.keys(appt.substituteTeachers).length > 0
                     ? JSON.stringify(appt.substituteTeachers)
                     : '',
-                appt.clientId || ''
+                appt.clientId || '',
+                appt.programId || ''
             ]);
         });
 
@@ -600,8 +615,8 @@ export const pushStoreToSheet = async (
             method: 'POST',
             body: JSON.stringify({
                 ranges: [
-                    `${SHEET_TABS.CLASSES}!A:V`,
-                    `${SHEET_TABS.CLIENTS}!A:L`,
+                    `${SHEET_TABS.CLASSES}!A:W`,
+                    `${SHEET_TABS.CLIENTS}!A:P`,
                     `${SHEET_TABS.HOLIDAYS}!A:D`,
                     `${SHEET_TABS.EVENTS}!A:H`,
                     `${SHEET_TABS.GENERATED}!A:O`,
@@ -669,8 +684,8 @@ export const pullYearsFromSheet = async (
     }
 
     const ranges: string[] = [];
-    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:V5000`);
-    if (tabNames.has(SHEET_TABS.CLIENTS)) ranges.push(`${SHEET_TABS.CLIENTS}!A1:L1000`);
+    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:W5000`);
+    if (tabNames.has(SHEET_TABS.CLIENTS)) ranges.push(`${SHEET_TABS.CLIENTS}!A1:P1000`);
     if (tabNames.has(SHEET_TABS.HOLIDAYS)) ranges.push(`${SHEET_TABS.HOLIDAYS}!A1:D5000`);
     if (tabNames.has(SHEET_TABS.EVENTS)) ranges.push(`${SHEET_TABS.EVENTS}!A1:H2000`);
     if (tabNames.has(SHEET_TABS.SETTINGS)) ranges.push(`${SHEET_TABS.SETTINGS}!A1:B200`);
@@ -754,7 +769,8 @@ export const pullYearsFromSheet = async (
                         }
                     })(),
                     isSubstitute: parseBool(String(get(row, 'isSubstitute'))),
-                    clientId: String(get(row, 'clientId')).trim() || undefined
+                    clientId: String(get(row, 'clientId')).trim() || undefined,
+                    programId: String(get(row, 'programId')).trim() || undefined
                 };
 
                 ensureYear(String(yearNum)).appointments.push(Logic.sanitizeAppointment(rawAppt));
@@ -790,7 +806,11 @@ export const pullYearsFromSheet = async (
                     observeObon: String(get(row, 'observeObon')).trim() === '' ? true : parseBool(String(get(row, 'observeObon'))),
                     observeSummerVacation: parseBool(String(get(row, 'observeSummerVacation'))),
                     recurringBlackouts: parseJsonArray(String(get(row, 'recurringBlackouts'))),
-                    oneOffBlackouts: parseJsonArray(String(get(row, 'oneOffBlackouts')))
+                    oneOffBlackouts: parseJsonArray(String(get(row, 'oneOffBlackouts'))),
+                    skipFifthWeek: parseBool(String(get(row, 'skipFifthWeek'))),
+                    calendarPrefix: String(get(row, 'calendarPrefix')).trim(),
+                    exportFooter: String(get(row, 'exportFooter')).trim(),
+                    programQuotas: parseJsonArray(String(get(row, 'programQuotas')))
                 }));
             });
         } else if (rangeName.startsWith(SHEET_TABS.HOLIDAYS) || rangeName.startsWith(`'${SHEET_TABS.HOLIDAYS}'`)) {

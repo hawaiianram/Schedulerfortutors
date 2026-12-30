@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { CONSTANTS } from '../constants';
-import { Appointment, PersonalHolidays, CalendarEvent, CalendarEventCategory, Language } from '../types';
+import { Appointment, PersonalHolidays, CalendarEvent, CalendarEventCategory, ClientProfile, Language } from '../types';
 import { Logic } from '../utils/helpers';
 import {
     X,
@@ -23,13 +23,15 @@ import {
     Sparkles,
     CalendarOff,
     Trash2,
-    Send
+    Send,
+    Building2
 } from 'lucide-react';
 import { SubstituteModal } from './SubstituteModal';
 
 type SortOption =
     | 'title_asc'
     | 'title_desc'
+    | 'client'
     | 'location'
     | 'tag'
     | 'day_time'
@@ -49,6 +51,7 @@ interface Props {
     onUpsertEvent?: (event: CalendarEvent) => void;
     onDeleteEvent?: (id: string) => void;
     appointments: Appointment[];
+    clients?: ClientProfile[];
     onUpdateAppt: (appt: Appointment) => void;
     academicYearStart: number;
     onOpenRollover: () => void;
@@ -63,6 +66,7 @@ export const YearlyView: React.FC<Props> = ({
     onUpsertEvent,
     onDeleteEvent,
     appointments,
+    clients = [],
     onUpdateAppt,
     academicYearStart,
     onOpenRollover,
@@ -82,6 +86,7 @@ export const YearlyView: React.FC<Props> = ({
     const [isFilterOpen, setIsFilterOpen] = useState(false);
     const [searchText, setSearchText] = useState('');
     const [locationFilter, setLocationFilter] = useState<string>('all');
+    const [clientFilter, setClientFilter] = useState<string>('all');
     const [tagFilter, setTagFilter] = useState<string>('all');
     const [dayFilters, setDayFilters] = useState<number[]>([]);
     const [frequencyFilter, setFrequencyFilter] = useState<FrequencyFilter>('all');
@@ -105,6 +110,12 @@ export const YearlyView: React.FC<Props> = ({
         () => Logic.getEventsByDateMap(events),
         [events]
     );
+
+    const clientMap = useMemo(() => {
+        const m = new Map<string, ClientProfile>();
+        clients.forEach(c => m.set(c.id, c));
+        return m;
+    }, [clients]);
 
     useEffect(() => {
         if (selectedDate) {
@@ -130,6 +141,7 @@ export const YearlyView: React.FC<Props> = ({
         setSelectedFilters([]);
         setSearchText('');
         setLocationFilter('all');
+        setClientFilter('all');
         setTagFilter('all');
         setDayFilters([]);
         setFrequencyFilter('all');
@@ -177,6 +189,7 @@ export const YearlyView: React.FC<Props> = ({
         setSelectedFilters([]);
         setSearchText('');
         setLocationFilter('all');
+        setClientFilter('all');
         setTagFilter('all');
         setDayFilters([]);
         setFrequencyFilter('all');
@@ -230,6 +243,7 @@ export const YearlyView: React.FC<Props> = ({
         selectedFilters.length > 0 ||
         searchText.trim() !== '' ||
         locationFilter !== 'all' ||
+        clientFilter !== 'all' ||
         tagFilter !== 'all' ||
         dayFilters.length > 0 ||
         frequencyFilter !== 'all' ||
@@ -245,6 +259,12 @@ export const YearlyView: React.FC<Props> = ({
                 if ((appt.location || '').trim() !== '') return false;
             } else if (locationFilter !== 'all') {
                 if ((appt.location || '').trim() !== locationFilter) return false;
+            }
+
+            if (clientFilter === '__none__') {
+                if (appt.clientId && clientMap.has(appt.clientId)) return false;
+            } else if (clientFilter !== 'all') {
+                if (appt.clientId !== clientFilter) return false;
             }
 
             if (tagFilter === '__none__') {
@@ -272,9 +292,11 @@ export const YearlyView: React.FC<Props> = ({
             if (statusFilter === 'over' && scheduled <= appt.targetLessons) return false;
 
             if (q) {
+                const clientName = appt.clientId ? (clientMap.get(appt.clientId)?.name || '') : '';
                 const haystack = [
                     appt.title || '',
                     appt.location || '',
+                    clientName,
                     ...(appt.tags || []),
                     ...(appt.roster || []),
                     ...(appt.textbooks || [])
@@ -284,7 +306,7 @@ export const YearlyView: React.FC<Props> = ({
 
             return true;
         });
-    }, [appointments, selectedFilters, locationFilter, tagFilter, dayFilters, frequencyFilter, statusFilter, searchText, scheduledCounts]);
+    }, [appointments, selectedFilters, locationFilter, clientFilter, clientMap, tagFilter, dayFilters, frequencyFilter, statusFilter, searchText, scheduledCounts]);
 
     const filteredIdSet = useMemo(
         () => new Set(filteredAppointments.map(a => a.id)),
@@ -330,6 +352,15 @@ export const YearlyView: React.FC<Props> = ({
             switch (sortBy) {
                 case 'title_desc':
                     return (b.title || '').localeCompare(a.title || '');
+                case 'client': {
+                    const cA = a.clientId ? clientMap.get(a.clientId) : undefined;
+                    const cB = b.clientId ? clientMap.get(b.clientId) : undefined;
+                    const rankA = cA ? (cA.type === 'in_house' ? 0 : 1) : 2;
+                    const rankB = cB ? (cB.type === 'in_house' ? 0 : 1) : 2;
+                    if (rankA !== rankB) return rankA - rankB;
+                    const nameCmp = (cA?.name || 'zzz').localeCompare(cB?.name || 'zzz');
+                    return nameCmp !== 0 ? nameCmp : (a.title || '').localeCompare(b.title || '');
+                }
                 case 'location': {
                     const locCmp = (a.location || 'zzz').localeCompare(b.location || 'zzz');
                     return locCmp !== 0 ? locCmp : (a.title || '').localeCompare(b.title || '');
@@ -365,10 +396,13 @@ export const YearlyView: React.FC<Props> = ({
             const dayLabels = (appt.daysOfWeek || [])
                 .map(d => (lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS)[d])
                 .join('/');
+            const clientObj = appt.clientId ? clientMap.get(appt.clientId) : undefined;
             return {
                 id: appt.id,
                 title: appt.title || t.new_lesson,
                 location: appt.location || '',
+                clientName: clientObj?.name || '',
+                clientType: clientObj?.type,
                 tags: appt.tags || [],
                 scheduleLabel: `${dayLabels} ${Logic.formatTime(appt.startHour, appt.startMinute)}`,
                 scheduled,
@@ -379,7 +413,7 @@ export const YearlyView: React.FC<Props> = ({
                 colorHex: Logic.getApptColor(appt).hex
             };
         });
-    }, [filteredAppointments, scheduledCounts, sortBy, lang, t.new_lesson]);
+    }, [filteredAppointments, scheduledCounts, sortBy, clientMap, lang, t.new_lesson]);
 
     const getDayInfo = (dateStr: string) => {
         const activeLessons = appointments.filter(a => {
@@ -577,6 +611,25 @@ export const YearlyView: React.FC<Props> = ({
                                 </select>
                             </div>
 
+                            {/* Client Filter */}
+                            {clients.length > 0 && (
+                                <div className="relative flex items-center">
+                                    <Building2 size={13} className="absolute left-2.5 text-[#00897B] pointer-events-none" />
+                                    <select
+                                        value={clientFilter}
+                                        onChange={(e) => setClientFilter(e.target.value)}
+                                        aria-label={t.client_all_filter}
+                                        className={`pl-7 pr-3 py-1.5 text-xs font-bold border rounded-lg cursor-pointer outline-none focus:ring-2 focus:ring-[#00897B] ${clientFilter !== 'all' ? 'bg-[#00897B]/10 border-[#00897B] text-[#00897B]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
+                                    >
+                                        <option value="all">{t.client_all_filter}</option>
+                                        {clients.map(c => (
+                                            <option key={c.id} value={c.id}>{c.name}</option>
+                                        ))}
+                                        <option value="__none__">{t.client_unassigned_label}</option>
+                                    </select>
+                                </div>
+                            )}
+
                             {/* Tag Filter */}
                             <div className="relative flex items-center">
                                 <Tag size={13} className="absolute left-2.5 text-[#A939B9] pointer-events-none" />
@@ -685,6 +738,7 @@ export const YearlyView: React.FC<Props> = ({
                                 >
                                     <option value="title_asc">{t.sort_title_asc}</option>
                                     <option value="title_desc">{t.sort_title_desc}</option>
+                                    <option value="client">{t.sort_client}</option>
                                     <option value="location">{t.sort_location}</option>
                                     <option value="tag">{t.sort_tag}</option>
                                     <option value="day_time">{t.sort_day_time}</option>
@@ -846,8 +900,13 @@ export const YearlyView: React.FC<Props> = ({
                                             <span className="truncate">{stat.location || t.no_location}</span>
                                             <span className="whitespace-nowrap">{stat.scheduleLabel}</span>
                                         </div>
-                                        {stat.tags.length > 0 && (
+                                        {(stat.clientName || stat.tags.length > 0) && (
                                             <div className="flex flex-wrap gap-1 mb-1.5 pl-3.5">
+                                                {stat.clientName && (
+                                                    <span className={`inline-flex items-center gap-0.5 px-1.5 py-0 rounded text-[9px] font-bold ${stat.clientType === 'in_house' ? 'bg-[#0081D5]/10 text-[#0081D5]' : 'bg-[#00897B]/10 text-[#00897B]'}`}>
+                                                        <Building2 size={8} /> {stat.clientName}
+                                                    </span>
+                                                )}
                                                 {stat.tags.slice(0, 3).map(tag => (
                                                     <span
                                                         key={tag}

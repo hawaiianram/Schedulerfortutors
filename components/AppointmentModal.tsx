@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Appointment, PersonalHolidays, ClientProfile, Language } from '../types';
 import { Logic } from '../utils/helpers';
 import { CONSTANTS } from '../constants';
-import { X, Plus, Calculator, Trash2, Palmtree, Download, Share2, Printer, Check, FileText, Book, Settings, RotateCcw, Wand2, Tag, Palette, Building2 } from 'lucide-react';
+import { X, Plus, Calculator, Trash2, Palmtree, Download, Share2, Printer, Check, FileText, Book, Settings, RotateCcw, Wand2, Tag, Palette, Building2, MapPin, ExternalLink } from 'lucide-react';
 
 interface Props {
     appt: Appointment;
@@ -216,7 +216,26 @@ export const AppointmentModal: React.FC<Props> = ({
                 <div className="space-y-4">
                     {/* Basic Info */}
                     <input type="text" value={formData.title} onChange={e => setFormData({ ...formData, title: e.target.value })} className="w-full border border-[#ADB9C9] rounded p-2" placeholder={t.class_title} />
-                    <input type="text" value={formData.location} onChange={e => setFormData({ ...formData, location: e.target.value })} className="w-full border border-[#ADB9C9] rounded p-2" placeholder={t.loc_placeholder} />
+                    <div className="flex gap-2">
+                        <input
+                            type="text"
+                            value={formData.location}
+                            onChange={e => setFormData({ ...formData, location: e.target.value })}
+                            className="flex-1 min-w-0 border border-[#ADB9C9] rounded p-2"
+                            placeholder={t.loc_placeholder}
+                        />
+                        <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(formData.location.trim() || formData.title.trim() || 'Japan')}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={t.maps_lookup_title}
+                            className="px-2.5 border border-[#ADB9C9] rounded bg-[#EBEFF3]/60 hover:bg-[#0081D5]/10 hover:border-[#0081D5] text-[#53657D] hover:text-[#0081D5] flex items-center gap-1 text-xs font-bold whitespace-nowrap transition-colors"
+                        >
+                            <MapPin size={13} />
+                            <span>{t.maps_lookup_btn}</span>
+                            <ExternalLink size={10} />
+                        </a>
+                    </div>
 
                     {/* Client / Program Assignment */}
                     {clients.length > 0 && (
@@ -232,6 +251,7 @@ export const AppointmentModal: React.FC<Props> = ({
                                     setFormData(prev => ({
                                         ...prev,
                                         clientId: nextId,
+                                        programId: prev.clientId === nextId ? prev.programId : undefined,
                                         location: prev.location || matched?.defaultLocation || '',
                                         color: prev.color || matched?.defaultColor || undefined,
                                         observeSummerVacation: matched?.observeSummerVacation ? true : prev.observeSummerVacation
@@ -496,6 +516,37 @@ export const AppointmentModal: React.FC<Props> = ({
                         <input type="checkbox" checked={formData.observeSummerVacation} readOnly /><span className="text-sm flex-1 text-[#374355]">{t.skip_summer}</span><Palmtree className="text-[#FF9947]" size={16} />
                     </div>
 
+                    {(() => {
+                        const selectedClient = formData.clientId ? clients.find(c => c.id === formData.clientId) : undefined;
+                        const quotas = selectedClient?.programQuotas || [];
+                        if (quotas.length === 0) return null;
+                        return (
+                            <div>
+                                <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.program_quota_label}</label>
+                                <select
+                                    value={formData.programId && quotas.some(q => q.id === formData.programId) ? formData.programId : ''}
+                                    onChange={(e) => {
+                                        const pid = e.target.value || undefined;
+                                        const matched = pid ? quotas.find(q => q.id === pid) : undefined;
+                                        setFormData(prev => ({
+                                            ...prev,
+                                            programId: pid,
+                                            targetLessons: matched ? matched.annualLessons : prev.targetLessons
+                                        }));
+                                    }}
+                                    className="w-full border border-[#ADB9C9] rounded p-2 text-sm bg-white text-[#374355]"
+                                >
+                                    <option value="">{t.program_quota_custom}</option>
+                                    {quotas.map(q => (
+                                        <option key={q.id} value={q.id}>
+                                            {q.name} — {q.annualLessons} {t.client_quota_lessons_suffix}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        );
+                    })()}
+
                     <div className="flex items-center gap-2 bg-[#0081D5]/10 p-3 rounded border border-[#0081D5]/20">
                         <div className="flex-1 text-center"><label className="text-xs text-[#0081D5]">{t.sched}</label><div className="font-bold text-lg text-[#374355]">{scheduledCount}</div></div>
                         <div className="text-[#8393A7]">/</div>
@@ -505,11 +556,11 @@ export const AppointmentModal: React.FC<Props> = ({
                                 type="number"
                                 min="0"
                                 value={formData.targetLessons}
-                                onChange={e => setFormData({ ...formData, targetLessons: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                                onChange={e => setFormData({ ...formData, targetLessons: Math.max(0, parseInt(e.target.value, 10) || 0), programId: undefined })}
                                 className="w-16 text-center border border-[#ADB9C9] rounded font-bold block mx-auto"
                             />
                         </div>
-                        <button onClick={() => setFormData({ ...formData, targetLessons: scheduledCount })} className="text-[#0081D5] p-1 hover:bg-[#0081D5]/10 rounded" title="Match target to scheduled count"><Calculator size={16} /></button>
+                        <button onClick={() => setFormData({ ...formData, targetLessons: scheduledCount, programId: undefined })} className="text-[#0081D5] p-1 hover:bg-[#0081D5]/10 rounded" title="Match target to scheduled count"><Calculator size={16} /></button>
                     </div>
 
                     {onOpenWizard && (

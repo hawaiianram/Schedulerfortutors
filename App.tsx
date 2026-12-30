@@ -1332,15 +1332,27 @@ export default function App() {
                 ? existing.map(c => (c.id === cleanClient.id ? cleanClient : c))
                 : [...existing, cleanClient];
 
+            const quotaMap = new Map((cleanClient.programQuotas || []).map(q => [q.id, q.annualLessons]));
             const yearKey = String(prev.activeYear);
             const yearData = prev.years[yearKey] || { appointments: [], personalHolidays: {}, events: [] };
             const nextAppts = yearData.appointments.map(a => {
                 if (assignedSet.has(a.id)) {
-                    return a.clientId === cleanClient.id ? a : { ...a, clientId: cleanClient.id };
+                    const matchedTarget = a.programId ? quotaMap.get(a.programId) : undefined;
+                    if (matchedTarget !== undefined) {
+                        return a.clientId === cleanClient.id && a.targetLessons === matchedTarget
+                            ? a
+                            : { ...a, clientId: cleanClient.id, targetLessons: matchedTarget };
+                    }
+                    const nextAppt = { ...a, clientId: cleanClient.id };
+                    if (a.clientId === cleanClient.id && a.programId) {
+                        delete nextAppt.programId;
+                    }
+                    return nextAppt;
                 }
                 if (a.clientId === cleanClient.id) {
                     const copy = { ...a };
                     delete copy.clientId;
+                    delete copy.programId;
                     return copy;
                 }
                 return a;
@@ -1658,6 +1670,7 @@ export default function App() {
                         onUpsertEvent={handleUpsertEvent}
                         onDeleteEvent={handleDeleteEvent}
                         appointments={appointments}
+                        clients={clients}
                         onUpdateAppt={handleSave}
                         academicYearStart={activeYear}
                         onOpenRollover={() => setIsRolloverModalOpen(true)}

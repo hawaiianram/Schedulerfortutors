@@ -8,6 +8,7 @@ import {
     ClientType,
     RecurringBlackout,
     OneOffBlackout,
+    ProgramQuota,
     Language,
     AutoScheduleParams,
     AutoScheduleCandidate,
@@ -241,6 +242,7 @@ export const Logic = {
             : {}),
         isSubstitute: Boolean(raw.isSubstitute),
         ...(typeof raw.clientId === 'string' && raw.clientId.trim() !== '' ? { clientId: raw.clientId.trim() } : {}),
+        ...(typeof raw.programId === 'string' && raw.programId.trim() !== '' ? { programId: raw.programId.trim() } : {}),
     }),
 
     rolloverAppointment: (
@@ -268,6 +270,7 @@ export const Logic = {
         substituteDates: [],
         isSubstitute: Boolean(appt.isSubstitute),
         ...(appt.clientId ? { clientId: appt.clientId } : {}),
+        ...(appt.programId ? { programId: appt.programId } : {}),
     }),
 
     sanitizeClientProfile: (raw: any): ClientProfile => {
@@ -305,6 +308,16 @@ export const Logic = {
                 })
             : [];
 
+        const programQuotas: ProgramQuota[] = Array.isArray(raw?.programQuotas)
+            ? raw.programQuotas
+                .filter((q: any) => q && typeof q === 'object' && typeof q.name === 'string' && q.name.trim())
+                .map((q: any) => ({
+                    id: typeof q.id === 'string' && q.id.trim() ? q.id.trim() : Math.random().toString(36).slice(2, 10),
+                    name: q.name.trim(),
+                    annualLessons: clamp(q.annualLessons, 1, 365, 42)
+                }))
+            : [];
+
         return {
             id: typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim() : Math.random().toString(36).slice(2, 10),
             name: typeof raw?.name === 'string' ? raw.name.trim() : '',
@@ -313,9 +326,13 @@ export const Logic = {
             ...(typeof raw?.defaultColor === 'string' && CONSTANTS.COLORS.some(c => c.name === raw.defaultColor) ? { defaultColor: raw.defaultColor } : {}),
             ...(raw?.language === 'en' || raw?.language === 'ja' ? { language: raw.language } : {}),
             ...(typeof raw?.exportNote === 'string' && raw.exportNote.trim() ? { exportNote: raw.exportNote.trim() } : {}),
+            ...(typeof raw?.exportFooter === 'string' && raw.exportFooter.trim() ? { exportFooter: raw.exportFooter.trim() } : {}),
+            ...(typeof raw?.calendarPrefix === 'string' && raw.calendarPrefix.trim() ? { calendarPrefix: raw.calendarPrefix.trim() } : {}),
             skipNationalHolidays: raw?.skipNationalHolidays !== false,
             observeObon: raw?.observeObon !== false,
             observeSummerVacation: Boolean(raw?.observeSummerVacation),
+            skipFifthWeek: Boolean(raw?.skipFifthWeek),
+            ...(programQuotas.length > 0 ? { programQuotas } : {}),
             recurringBlackouts,
             ...(oneOffBlackouts.length > 0 ? { oneOffBlackouts } : {})
         };
@@ -541,6 +558,7 @@ export const Logic = {
             if (client.observeObon !== false && Logic.isObon(month, dateNum)) return false;
             if ((appt.observeSummerVacation || client.observeSummerVacation) && Logic.isSummerVacation(month, dateNum)) return false;
             if (Logic.isDateInClientBlackouts(client, dateStr)) return false;
+            if (client.skipFifthWeek && Math.floor((dateNum - 1) / 7) + 1 === 5) return false;
         } else {
             if (nationalHolidays[dateStr] || personalHolidays[dateStr]) return false;
             if (Logic.isObon(month, dateNum)) return false;
@@ -833,7 +851,10 @@ export const Logic = {
             const annualDates = Logic.getAnnualLessonDates(appt, personalHolidays, academicYearStart);
             if (annualDates.length === 0) return;
 
-            const safeTitle = appt.title?.trim() || 'Lesson';
+            const client = appt.clientId ? activeClientsMap.get(appt.clientId) : undefined;
+            const rawTitle = appt.title?.trim() || 'Lesson';
+            const prefix = client?.calendarPrefix?.trim();
+            const safeTitle = prefix && !rawTitle.startsWith(prefix) ? `${prefix} ${rawTitle}` : rawTitle;
             const description = buildDescription(appt);
             const categoriesLine = appt.tags && appt.tags.length > 0
                 ? appt.tags.map(tg => escapeText(tg)).join(',')
@@ -1006,7 +1027,7 @@ export const Logic = {
         const endH = appt.startHour + Math.floor(endTimeMin / 60);
         const endM = endTimeMin % 60;
 
-        return usedTemplate
+        const baseText = usedTemplate
             .replace(/{{year}}/g, yearLabel)
             .replace(/{{title}}/g, appt.title)
             .replace(/{{location}}/g, appt.location)
@@ -1015,6 +1036,8 @@ export const Logic = {
             .replace(/{{dates}}/g, datesString)
             .replace(/{{count}}/g, dates.length.toString())
             .replace(/.*\{{fee\}}.*\n?/g, '');
+        const client = appt.clientId ? activeClientsMap.get(appt.clientId) : undefined;
+        return client?.exportFooter ? `${baseText.trim()}\n\n${client.exportFooter}` : baseText;
     },
 
     generatePDF: async (appt: Appointment, personalHolidays: PersonalHolidays, academicYearStart: number) => {

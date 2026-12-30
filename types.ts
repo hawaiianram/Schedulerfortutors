@@ -27,6 +27,7 @@ export interface Appointment {
     substituteTeachers?: Record<string, string>;
     isSubstitute?: boolean;
     clientId?: string;
+    programId?: string;
 }
 
 export interface DayLayoutItem {
@@ -82,6 +83,12 @@ export interface OneOffBlackout {
     endDate: string;   // YYYY-MM-DD
 }
 
+export interface ProgramQuota {
+    id: string;
+    name: string;
+    annualLessons: number;
+}
+
 export interface ClientProfile {
     id: string;
     name: string;
@@ -90,9 +97,13 @@ export interface ClientProfile {
     defaultColor?: string;
     language?: Language;
     exportNote?: string;
+    exportFooter?: string;
+    calendarPrefix?: string;
     skipNationalHolidays?: boolean;
     observeObon?: boolean;
     observeSummerVacation?: boolean;
+    skipFifthWeek?: boolean;
+    programQuotas?: ProgramQuota[];
     recurringBlackouts: RecurringBlackout[];
     oneOffBlackouts?: OneOffBlackout[];
 }

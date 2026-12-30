@@ -6,6 +6,7 @@ import {
     Language,
     OneOffBlackout,
     PersonalHolidays,
+    ProgramQuota,
     RecurringBlackout
 } from '../types';
 import { CONSTANTS } from '../constants';
@@ -25,7 +26,9 @@ import {
     ChevronDown,
     ChevronRight,
     X,
-    CalendarOff
+    CalendarOff,
+    MapPin,
+    ExternalLink
 } from 'lucide-react';
 
 interface Props {
@@ -48,9 +51,13 @@ const makeEmptyDraft = (): ClientProfile => ({
     defaultColor: undefined,
     language: 'ja',
     exportNote: '',
+    exportFooter: '',
+    calendarPrefix: '',
     skipNationalHolidays: true,
     observeObon: true,
     observeSummerVacation: false,
+    skipFifthWeek: false,
+    programQuotas: [],
     recurringBlackouts: [],
     oneOffBlackouts: []
 });
@@ -86,22 +93,84 @@ export const ClientManager: React.FC<Props> = ({
     const [oneStart, setOneStart] = useState(`${academicYearStart}-04-01`);
     const [oneEnd, setOneEnd] = useState(`${academicYearStart}-04-01`);
 
+    const [quotaName, setQuotaName] = useState('');
+    const [quotaLessons, setQuotaLessons] = useState(42);
+
     const openNewClient = () => {
         setEditingDraft(makeEmptyDraft());
         setAssignedIds([]);
         setRecLabel('');
         setOneLabel('');
+        setQuotaName('');
+        setQuotaLessons(42);
     };
 
     const openEditClient = (client: ClientProfile) => {
         setEditingDraft({
             ...client,
+            programQuotas: [...(client.programQuotas || [])],
             recurringBlackouts: [...(client.recurringBlackouts || [])],
             oneOffBlackouts: [...(client.oneOffBlackouts || [])]
         });
         setAssignedIds(appointments.filter(a => a.clientId === client.id).map(a => a.id));
         setRecLabel('');
         setOneLabel('');
+        setQuotaName('');
+        setQuotaLessons(42);
+    };
+
+    const addStandardQuotas = () => {
+        if (!editingDraft) return;
+        const defaults: Array<{ name: string; annualLessons: number }> = lang === 'ja'
+            ? [
+                { name: '一般グループ', annualLessons: 42 },
+                { name: '隔週（週A/B）', annualLessons: 21 },
+                { name: '週2回', annualLessons: 84 },
+                { name: '週3回', annualLessons: 28 }
+            ]
+            : [
+                { name: 'General Group', annualLessons: 42 },
+                { name: 'Bi-weekly', annualLessons: 21 },
+                { name: 'Twice a week', annualLessons: 84 },
+                { name: '3 times a week', annualLessons: 28 }
+            ];
+        const existing = editingDraft.programQuotas || [];
+        const existingNames = new Set(existing.map(q => q.name.toLowerCase()));
+        const additions: ProgramQuota[] = defaults
+            .filter(d => !existingNames.has(d.name.toLowerCase()))
+            .map(d => ({ id: Math.random().toString(36).slice(2, 10), ...d }));
+        if (additions.length === 0) return;
+        setEditingDraft({ ...editingDraft, programQuotas: [...existing, ...additions] });
+    };
+
+    const addQuotaRow = () => {
+        if (!editingDraft || !quotaName.trim()) return;
+        const newItem: ProgramQuota = {
+            id: Math.random().toString(36).slice(2, 10),
+            name: quotaName.trim(),
+            annualLessons: Math.max(1, Math.min(365, Math.floor(Number(quotaLessons) || 42)))
+        };
+        setEditingDraft({
+            ...editingDraft,
+            programQuotas: [...(editingDraft.programQuotas || []), newItem]
+        });
+        setQuotaName('');
+    };
+
+    const updateQuotaRow = (id: string, patch: Partial<ProgramQuota>) => {
+        if (!editingDraft) return;
+        setEditingDraft({
+            ...editingDraft,
+            programQuotas: (editingDraft.programQuotas || []).map(q => q.id === id ? { ...q, ...patch } : q)
+        });
+    };
+
+    const removeQuotaRow = (id: string) => {
+        if (!editingDraft) return;
+        setEditingDraft({
+            ...editingDraft,
+            programQuotas: (editingDraft.programQuotas || []).filter(q => q.id !== id)
+        });
     };
 
     const toggleExpand = (id: string) => {
@@ -222,6 +291,9 @@ export const ClientManager: React.FC<Props> = ({
             parts.push(Logic.generateBilingualLineText(a, effectiveHolidays, academicYearStart, messageTemplate));
             parts.push('---');
         });
+        if (client.exportFooter) {
+            parts.push(client.exportFooter);
+        }
         copyText(parts.join('\n').trim(), `client-line-${client.id}`);
     };
 
@@ -325,13 +397,26 @@ export const ClientManager: React.FC<Props> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="space-y-1">
                             <label className="block text-xs font-bold text-[#374355]">{t.client_default_location}</label>
-                            <input
-                                type="text"
-                                value={editingDraft.defaultLocation || ''}
-                                onChange={(e) => setEditingDraft({ ...editingDraft, defaultLocation: e.target.value })}
-                                placeholder={t.client_default_location_placeholder}
-                                className="w-full px-3 py-1.5 text-sm border border-[#ADB9C9] rounded-lg focus:ring-2 focus:ring-[#0081D5] outline-none"
-                            />
+                            <div className="flex gap-1.5">
+                                <input
+                                    type="text"
+                                    value={editingDraft.defaultLocation || ''}
+                                    onChange={(e) => setEditingDraft({ ...editingDraft, defaultLocation: e.target.value })}
+                                    placeholder={t.client_default_location_placeholder}
+                                    className="flex-1 min-w-0 px-3 py-1.5 text-sm border border-[#ADB9C9] rounded-lg focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                />
+                                <a
+                                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((editingDraft.defaultLocation || editingDraft.name || 'Japan').trim())}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={t.maps_lookup_title}
+                                    className="px-2 border border-[#ADB9C9] rounded-lg bg-[#EBEFF3]/60 hover:bg-[#0081D5]/10 hover:border-[#0081D5] text-[#53657D] hover:text-[#0081D5] flex items-center gap-1 text-[11px] font-bold whitespace-nowrap transition-colors"
+                                >
+                                    <MapPin size={12} />
+                                    <span>{t.maps_lookup_btn}</span>
+                                    <ExternalLink size={9} />
+                                </a>
+                            </div>
                         </div>
                         <div className="space-y-1">
                             <label className="block text-xs font-bold text-[#374355]">{t.client_default_color}</label>
@@ -359,16 +444,111 @@ export const ClientManager: React.FC<Props> = ({
                         </div>
                     </div>
 
-                    {/* Export Note */}
-                    <div className="space-y-1">
-                        <label className="block text-xs font-bold text-[#374355]">{t.client_export_note_label}</label>
-                        <input
-                            type="text"
-                            value={editingDraft.exportNote || ''}
-                            onChange={(e) => setEditingDraft({ ...editingDraft, exportNote: e.target.value })}
-                            placeholder={t.client_export_note_placeholder}
-                            className="w-full px-3 py-1.5 text-sm border border-[#ADB9C9] rounded-lg focus:ring-2 focus:ring-[#0081D5] outline-none"
-                        />
+                    {/* Calendar & Export Defaults */}
+                    <div className="bg-[#0081D5]/[0.04] border border-[#0081D5]/20 rounded-xl p-3 space-y-2.5">
+                        <div className="text-xs font-bold text-[#0081D5]">{t.client_branding_title}</div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                                <label className="block text-xs font-bold text-[#374355]">{t.client_calendar_prefix_label}</label>
+                                <input
+                                    type="text"
+                                    value={editingDraft.calendarPrefix || ''}
+                                    onChange={(e) => setEditingDraft({ ...editingDraft, calendarPrefix: e.target.value })}
+                                    placeholder={t.client_calendar_prefix_placeholder}
+                                    className="w-full px-3 py-1.5 text-sm bg-white border border-[#ADB9C9] rounded-lg focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <label className="block text-xs font-bold text-[#374355]">{t.client_export_note_label}</label>
+                                <input
+                                    type="text"
+                                    value={editingDraft.exportNote || ''}
+                                    onChange={(e) => setEditingDraft({ ...editingDraft, exportNote: e.target.value })}
+                                    placeholder={t.client_export_note_placeholder}
+                                    className="w-full px-3 py-1.5 text-sm bg-white border border-[#ADB9C9] rounded-lg focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                />
+                            </div>
+                        </div>
+                        <div className="space-y-1">
+                            <label className="block text-xs font-bold text-[#374355]">{t.client_export_footer_label}</label>
+                            <textarea
+                                rows={2}
+                                value={editingDraft.exportFooter || ''}
+                                onChange={(e) => setEditingDraft({ ...editingDraft, exportFooter: e.target.value })}
+                                placeholder={t.client_export_footer_placeholder}
+                                className="w-full px-3 py-1.5 text-sm bg-white border border-[#ADB9C9] rounded-lg focus:ring-2 focus:ring-[#0081D5] outline-none resize-none"
+                            />
+                        </div>
+                    </div>
+
+                    {/* Annual Lesson Quotas */}
+                    <div className="bg-[#00897B]/[0.05] border border-[#00897B]/25 rounded-xl p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                                <div className="text-xs font-bold text-[#00695C]">{t.client_quotas_title}</div>
+                                <p className="text-[11px] text-[#53657D] mt-0.5">{t.client_quotas_hint}</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={addStandardQuotas}
+                                className="px-2.5 py-1 rounded bg-white border border-[#00897B]/35 text-[#00695C] text-[11px] font-bold hover:bg-[#00897B]/10 whitespace-nowrap"
+                            >
+                                {t.client_quotas_preset_ttt}
+                            </button>
+                        </div>
+
+                        {(editingDraft.programQuotas || []).length > 0 && (
+                            <div className="space-y-1.5">
+                                {(editingDraft.programQuotas || []).map(q => (
+                                    <div key={q.id} className="flex items-center gap-2 bg-white border border-[#00897B]/20 rounded-lg px-2.5 py-1.5">
+                                        <input
+                                            type="text"
+                                            value={q.name}
+                                            onChange={(e) => updateQuotaRow(q.id, { name: e.target.value })}
+                                            className="flex-1 min-w-0 text-xs font-bold text-[#374355] border border-transparent hover:border-[#ADB9C9] focus:border-[#00897B] rounded px-1.5 py-0.5 outline-none"
+                                        />
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={365}
+                                            value={q.annualLessons}
+                                            onChange={(e) => updateQuotaRow(q.id, { annualLessons: Math.max(1, Math.min(365, parseInt(e.target.value, 10) || 1)) })}
+                                            className="w-16 text-center text-xs font-bold border border-[#ADB9C9] rounded px-1 py-0.5"
+                                        />
+                                        <span className="text-[11px] text-[#53657D] whitespace-nowrap">{t.client_quota_lessons_suffix}</span>
+                                        <button type="button" onClick={() => removeQuotaRow(q.id)} className="text-[#8393A7] hover:text-[#D1335B] p-0.5">
+                                            <X size={14} />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            <input
+                                type="text"
+                                value={quotaName}
+                                onChange={(e) => setQuotaName(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addQuotaRow(); } }}
+                                placeholder={t.client_quota_name_placeholder}
+                                className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs bg-white border border-[#ADB9C9] rounded-lg outline-none focus:ring-2 focus:ring-[#00897B]"
+                            />
+                            <input
+                                type="number"
+                                min={1}
+                                max={365}
+                                value={quotaLessons}
+                                onChange={(e) => setQuotaLessons(Math.max(1, Math.min(365, parseInt(e.target.value, 10) || 1)))}
+                                className="w-16 px-2 py-1.5 text-xs text-center font-bold bg-white border border-[#ADB9C9] rounded-lg"
+                            />
+                            <button
+                                type="button"
+                                onClick={addQuotaRow}
+                                className="px-3 py-1.5 rounded-lg bg-[#00897B] text-white text-xs font-bold hover:bg-[#00796B] whitespace-nowrap"
+                            >
+                                {t.client_quota_add_btn}
+                            </button>
+                        </div>
                     </div>
 
                     {/* Holiday Rules */}
@@ -398,6 +578,14 @@ export const ClientManager: React.FC<Props> = ({
                                     onChange={(e) => setEditingDraft({ ...editingDraft, observeSummerVacation: e.target.checked })}
                                 />
                                 {t.client_skip_summer}
+                            </label>
+                            <label className="flex items-center gap-1.5 cursor-pointer font-semibold text-[#4527A0]">
+                                <input
+                                    type="checkbox"
+                                    checked={Boolean(editingDraft.skipFifthWeek)}
+                                    onChange={(e) => setEditingDraft({ ...editingDraft, skipFifthWeek: e.target.checked })}
+                                />
+                                {t.client_skip_fifth_week}
                             </label>
                         </div>
                     </div>
@@ -615,9 +803,24 @@ export const ClientManager: React.FC<Props> = ({
                                     </div>
                                 </div>
 
-                                {/* Blackout Rule Chips */}
-                                {((client.recurringBlackouts || []).length > 0 || (client.oneOffBlackouts || []).length > 0 || client.skipNationalHolidays === false || client.observeObon === false || client.observeSummerVacation) && (
+                                {/* Quotas, Branding & Blackout Rule Chips */}
+                                {((client.programQuotas || []).length > 0 || client.calendarPrefix || client.skipFifthWeek || (client.recurringBlackouts || []).length > 0 || (client.oneOffBlackouts || []).length > 0 || client.skipNationalHolidays === false || client.observeObon === false || client.observeSummerVacation) && (
                                     <div className="flex flex-wrap gap-1.5">
+                                        {client.calendarPrefix && (
+                                            <span className="px-2 py-0.5 rounded bg-[#0081D5]/10 text-[#0081D5] text-[10px] font-bold">
+                                                .ics: {client.calendarPrefix}
+                                            </span>
+                                        )}
+                                        {client.skipFifthWeek && (
+                                            <span className="px-2 py-0.5 rounded bg-[#4527A0]/10 text-[#4527A0] text-[10px] font-bold">
+                                                {t.skip_fifth_badge}
+                                            </span>
+                                        )}
+                                        {(client.programQuotas || []).map(q => (
+                                            <span key={q.id} className="px-2 py-0.5 rounded bg-[#00897B]/10 text-[#00695C] text-[10px] font-bold">
+                                                {q.name}: {q.annualLessons}
+                                            </span>
+                                        ))}
                                         {client.observeSummerVacation && (
                                             <span className="px-2 py-0.5 rounded bg-[#FF9947]/15 text-[#B45309] text-[10px] font-bold">
                                                 Summer Break (7/20–8/31)

@@ -456,7 +456,25 @@ export const CONSTANTS = {
             week_pattern_b: "Week B (2nd & 4th)",
             week_pattern_a_badge: "A · 1/3",
             week_pattern_b_badge: "B · 2/4",
-            week_pattern_m_badge: "M · 1st"
+            week_pattern_m_badge: "M · 1st",
+            client_skip_fifth_week: "Skip 5th weeks (use as make-up / buffer days)",
+            client_quotas_title: "Annual Lesson Quotas (per Program)",
+            client_quotas_hint: "Set agreed yearly quotas once—linked classes update automatically. Private lessons stay custom per class.",
+            client_quotas_preset_ttt: "+ Standard Quotas (42 / 21 / 84 / 28)",
+            client_quota_name_placeholder: "Program (e.g. General Group)",
+            client_quota_lessons_suffix: "lessons/yr",
+            client_quota_add_btn: "Add Quota",
+            client_branding_title: "Calendar & Export Defaults",
+            client_calendar_prefix_label: "Calendar Event Prefix (for .ics)",
+            client_calendar_prefix_placeholder: "e.g. [TTT]",
+            client_export_footer_label: "Export Footer / Policy Note (optional)",
+            client_export_footer_placeholder: "e.g. Make-up & weather cancellation policy shown at the bottom of exports",
+            program_quota_label: "Lesson Quota Program",
+            program_quota_custom: "Custom (per class / private)",
+            skip_fifth_badge: "Skip 5th wk",
+            sort_client: "Client (In-House first)",
+            maps_lookup_btn: "Maps",
+            maps_lookup_title: "Open in Google Maps to look up an address (free, no API key)"
         },
         ja: {
             weekly: "週間", yearly: "年間", reports: "レポート", conflicts: "重複あり",
@@ -898,7 +916,25 @@ export const CONSTANTS = {
             week_pattern_b: "B週 (第2・4週)",
             week_pattern_a_badge: "A・1/3",
             week_pattern_b_badge: "B・2/4",
-            week_pattern_m_badge: "月1・第1"
+            week_pattern_m_badge: "月1・第1",
+            client_skip_fifth_week: "第5週を休講にする（振替・予備日として使用）",
+            client_quotas_title: "プログラム別 年間レッスン回数（規定回数）",
+            client_quotas_hint: "年間規定回数を一括管理できます。紐づけたクラスは自動更新され、プライベート等は個別設定のままにできます。",
+            client_quotas_preset_ttt: "+ 標準プリセット (42 / 21 / 84 / 28)",
+            client_quota_name_placeholder: "プログラム名（例: 一般グループ）",
+            client_quota_lessons_suffix: "回/年",
+            client_quota_add_btn: "追加",
+            client_branding_title: "カレンダー・出力設定",
+            client_calendar_prefix_label: "カレンダー登録時の接頭辞 (.ics用)",
+            client_calendar_prefix_placeholder: "例: [TTT]",
+            client_export_footer_label: "フッター / 規約メモ（任意）",
+            client_export_footer_placeholder: "例: 振替・休講ルールなど（LINE出力の末尾に追加）",
+            program_quota_label: "年間回数プログラム",
+            program_quota_custom: "カスタム（個別設定・プライベート）",
+            skip_fifth_badge: "第5週休講",
+            sort_client: "クライアント順 (自校優先)",
+            maps_lookup_btn: "マップ",
+            maps_lookup_title: "Googleマップで住所を検索してコピー（無料・キー不要）"
         }
     }
 };
