@@ -587,7 +587,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                                 <button
                                     key={s.key}
                                     onClick={() => handleAddSuggestion(s)}
-                                    className="bg-white border border-dashed border-[#03BD5B] text-[#028741] hover:bg-[#03BD5B] hover:text-white rounded-md px-2 py-1 font-bold flex items-center gap-1.5 transition-colors shadow-xs"
+                                    className="bg-white border border-dashed border-[#03BD5B] text-[#028741] hover:bg-[#03BD5B] hover:text-white rounded-md px-2 py-1 font-bold flex items-center gap-1.5 transition-colors shadow-sm"
                                     title={`${s.appt.title} — ${s.scheduledCount}/${s.appt.targetLessons} (-${s.shortfall})`}
                                 >
                                     {s.isRestore ? <RotateCcw size={11} /> : <PlusCircle size={11} />}
@@ -604,7 +604,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                     {weekSummary.allSuggestions.length > 1 && (
                         <button
                             onClick={handleAddAllSuggestions}
-                            className="px-2.5 py-1 bg-[#03BD5B] text-white rounded-md font-bold hover:bg-[#029e4c] whitespace-nowrap shadow-xs"
+                            className="px-2.5 py-1 bg-[#03BD5B] text-white rounded-md font-bold hover:bg-[#029e4c] whitespace-nowrap shadow-sm"
                         >
                             {t.add_all_suggestions}
                         </button>
@@ -920,7 +920,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                                                     <span className="text-[9px] font-bold font-mono bg-white/80 px-1 rounded">
                                                         {scheduledCount}/{appt.targetLessons} (-{shortfall})
                                                     </span>
-                                                    <span className="bg-[#03BD5B] text-white text-[9px] font-bold px-1.5 py-0.2 rounded">
+                                                    <span className="bg-[#03BD5B] text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
                                                         {isRestore ? t.restore_suggested : t.add_suggested}
                                                     </span>
                                                 </div>

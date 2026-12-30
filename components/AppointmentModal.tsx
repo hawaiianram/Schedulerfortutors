@@ -12,6 +12,7 @@ interface Props {
     onDelete: (id: string) => void;
     onPrint: (a: Appointment) => void;
     onOpenWizard?: (a: Appointment) => void;
+    onOpenPdfExport?: (appts: Appointment[], client?: ClientProfile) => void;
     availableTags?: string[];
     clients?: ClientProfile[];
     allAppointments?: Appointment[];
@@ -25,7 +26,7 @@ interface Props {
 const DEFAULT_TAG_PRESETS = ['Group', 'Private', 'Kids', 'Adult', 'Online', 'Exam Prep'];
 
 export const AppointmentModal: React.FC<Props> = ({
-    appt, onSave, onClose, onDelete, onPrint, onOpenWizard, availableTags = [], clients = [], allAppointments = [], personalHolidays, academicYearStart, lang, messageTemplate, onUpdateTemplate
+    appt, onSave, onClose, onDelete, onPrint, onOpenWizard, onOpenPdfExport, availableTags = [], clients = [], allAppointments = [], personalHolidays, academicYearStart, lang, messageTemplate, onUpdateTemplate
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
     const [formData, setFormData] = useState<Appointment>({
@@ -102,8 +103,12 @@ export const AppointmentModal: React.FC<Props> = ({
     };
 
     const handleExportPDF = async () => {
+        const client = formData.clientId ? clients.find(c => c.id === formData.clientId) : undefined;
+        if (onOpenPdfExport) {
+            onOpenPdfExport([formData], client);
+            return;
+        }
         try {
-            const client = formData.clientId ? clients.find(c => c.id === formData.clientId) : undefined;
             const res = await Logic.generatePDF(formData, personalHolidays, academicYearStart, { client, lang });
             if (!res) {
                 setExportNotice(t.export_empty_error);

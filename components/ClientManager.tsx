@@ -42,6 +42,7 @@ interface Props {
     onDeleteClient: (clientId: string) => void;
     onBulkUpdateAppointments?: (updated: Appointment[]) => void;
     onShowToast?: (msg: string, type?: 'success' | 'error') => void;
+    onOpenPdfExport?: (appts: Appointment[], client?: ClientProfile) => void;
     lang: Language;
 }
 
@@ -74,6 +75,7 @@ export const ClientManager: React.FC<Props> = ({
     onDeleteClient,
     onBulkUpdateAppointments,
     onShowToast,
+    onOpenPdfExport,
     lang
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
@@ -271,6 +273,10 @@ export const ClientManager: React.FC<Props> = ({
 
     const handleCombinedPdf = async (appts: Appointment[], client?: ClientProfile) => {
         if (appts.length === 0) return;
+        if (onOpenPdfExport) {
+            onOpenPdfExport(appts, client);
+            return;
+        }
         const res = await Logic.generateGroupPDF(appts, effectiveHolidays, academicYearStart, { client, lang });
         if (!res) onShowToast?.(t.export_empty_error, 'error');
     };
@@ -959,7 +965,10 @@ export const ClientManager: React.FC<Props> = ({
                                                         <div className="flex items-center gap-1 flex-shrink-0">
                                                             <button
                                                                 type="button"
-                                                                onClick={() => Logic.generateGroupPDF([appt], effectiveHolidays, academicYearStart, { client, lang })}
+                                                                onClick={() => {
+                                                                    if (onOpenPdfExport) onOpenPdfExport([appt], client);
+                                                                    else Logic.generateGroupPDF([appt], effectiveHolidays, academicYearStart, { client, lang });
+                                                                }}
                                                                 className="px-2 py-1 rounded bg-white border border-[#ADB9C9] text-[#0081D5] font-bold hover:bg-[#0081D5]/10"
                                                                 title="PDF"
                                                             >

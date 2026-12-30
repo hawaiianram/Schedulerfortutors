@@ -57,6 +57,7 @@ interface Props {
     onBulkUpdateAppointments?: (updated: Appointment[]) => void;
     onShowToast?: (msg: string, type?: 'success' | 'error') => void;
     onPrintGroup: (appts: Appointment[]) => void;
+    onOpenPdfExport?: (appts: Appointment[], client?: ClientProfile) => void;
     onOpenWizard?: () => void;
     lang: Language;
 }
@@ -88,6 +89,7 @@ export const ReportsView: React.FC<Props> = ({
     onBulkUpdateAppointments,
     onShowToast,
     onPrintGroup,
+    onOpenPdfExport,
     onOpenWizard,
     lang
 }) => {
@@ -493,6 +495,13 @@ export const ReportsView: React.FC<Props> = ({
         const selected = appointments.filter(a => selectedIds.has(a.id));
         if (selected.length === 0) return;
         onPrintGroup(selected);
+    };
+
+    const handleBatchPdf = () => {
+        const selected = appointments.filter(a => selectedIds.has(a.id));
+        if (selected.length === 0) return;
+        if (onOpenPdfExport) onOpenPdfExport(selected);
+        else Logic.generateGroupPDF(selected, effectiveHolidays, academicYearStart, { lang });
     };
 
     const handleBatchDeleteClasses = () => {
@@ -1565,6 +1574,7 @@ export const ReportsView: React.FC<Props> = ({
                         onDeleteClient={onDeleteClient || (() => {})}
                         onBulkUpdateAppointments={onBulkUpdateAppointments}
                         onShowToast={onShowToast}
+                        onOpenPdfExport={onOpenPdfExport}
                         lang={lang}
                     />
                 )}
@@ -1576,6 +1586,9 @@ export const ReportsView: React.FC<Props> = ({
                             {selectedIds.size} {t.selected}
                         </div>
                         <div className="h-4 w-px bg-[#53657D]"></div>
+                        <button onClick={handleBatchPdf} className="flex items-center gap-1.5 hover:text-[#60b6f5] text-xs font-bold whitespace-nowrap">
+                            <FileText size={15} /> PDF
+                        </button>
                         <button onClick={handleBatchPrint} className="flex items-center gap-1.5 hover:text-[#60b6f5] text-xs font-bold whitespace-nowrap">
                             <Printer size={15} /> {t.print_group}
                         </button>

@@ -381,8 +381,12 @@ export const SchedulingWizardModal: React.FC<Props> = ({
     const endTimeStr = Logic.formatTime(Math.floor(endTotalMin / 60), endTotalMin % 60);
     const timeRangeLabel = isSeriesActive
         ? (() => {
-            const minStart = Math.min(...includedSeriesAppts.map(a => a.startHour * 60 + a.startMinute));
-            const maxEnd = Math.max(...includedSeriesAppts.map(a => a.startHour * 60 + a.startMinute + a.durationMinutes));
+            const effTimes = includedSeriesAppts.flatMap(a =>
+                (a.daysOfWeek || []).map(d => Logic.getEffectiveTime(a, d))
+            );
+            const list = effTimes.length > 0 ? effTimes : includedSeriesAppts.map(a => Logic.getEffectiveTime(a));
+            const minStart = Math.min(...list.map(t => t.startHour * 60 + t.startMinute));
+            const maxEnd = Math.max(...list.map(t => t.startHour * 60 + t.startMinute + t.durationMinutes));
             return `${Logic.formatTime(Math.floor(minStart / 60), minStart % 60)} – ${Logic.formatTime(Math.floor(maxEnd / 60), maxEnd % 60)}`;
         })()
         : `${Logic.formatTime(params.startHour, params.startMinute)} – ${endTimeStr}`;
@@ -503,8 +507,12 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                                         {sameLocationSeries.map(member => {
                                                             const isAnchor = anchorAppt?.id === member.id;
                                                             const isChecked = isAnchor || selectedSeriesIds.has(member.id);
-                                                            const mEnd = member.startHour * 60 + member.startMinute + member.durationMinutes;
-                                                            const mRange = `${Logic.formatTime(member.startHour, member.startMinute)}–${Logic.formatTime(Math.floor(mEnd / 60), mEnd % 60)}`;
+                                                            const mRange = Logic.hasCustomDayTimes(member)
+                                                                ? Logic.formatScheduleTimeSummary(member, lang)
+                                                                : (() => {
+                                                                    const mEnd = member.startHour * 60 + member.startMinute + member.durationMinutes;
+                                                                    return `${Logic.formatTime(member.startHour, member.startMinute)}–${Logic.formatTime(Math.floor(mEnd / 60), mEnd % 60)}`;
+                                                                })();
                                                             const memberColor = Logic.getApptColor(member).hex;
                                                             return (
                                                                 <label

@@ -56,6 +56,7 @@ const WeekByWeekView = lazy(() => import('./components/WeekByWeekView').then(m =
 const SchedulingWizardModal = lazy(() => import('./components/SchedulingWizardModal').then(m => ({ default: m.SchedulingWizardModal })));
 const GoogleSheetsModal = lazy(() => import('./components/GoogleSheetsModal').then(m => ({ default: m.GoogleSheetsModal })));
 const GoogleCalendarSyncModal = lazy(() => import('./components/GoogleCalendarSyncModal').then(m => ({ default: m.GoogleCalendarSyncModal })));
+const PdfExportModal = lazy(() => import('./components/PdfExportModal').then(m => ({ default: m.PdfExportModal })));
 
 const STORAGE_KEY_V4 = 'efl_scheduler_years_v4';
 const TEMPLATE_KEY = 'efl_msg_template';
@@ -350,6 +351,7 @@ export default function App() {
     const [isWizardOpen, setIsWizardOpen] = useState(false);
     const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
     const [isCalendarModalOpen, setIsCalendarModalOpen] = useState(false);
+    const [pdfExportConfig, setPdfExportConfig] = useState<{ appts: Appointment[]; client?: ClientProfile } | null>(null);
     const [linkedSheet, setLinkedSheet] = useState<LinkedSheetInfo | null>(() => {
         try {
             const raw = safeStorageGet(SHEET_LINK_KEY);
@@ -1208,7 +1210,8 @@ export default function App() {
             const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable;
 
             if (e.key === 'Escape') {
-                if (isShortcutsOpen) setIsShortcutsOpen(false);
+                if (pdfExportConfig) setPdfExportConfig(null);
+                else if (isShortcutsOpen) setIsShortcutsOpen(false);
                 else if (isModalOpen) setIsModalOpen(false);
                 else if (isWizardOpen) { setIsWizardOpen(false); setWizardTargetAppt(null); }
                 else if (isSheetsModalOpen) { setIsSheetsModalOpen(false); setIsPostLoginSheetsPrompt(false); }
@@ -1221,7 +1224,7 @@ export default function App() {
             if (isTyping) return;
             if (printingAppts) return;
 
-            const anyModalOpen = isModalOpen || isWizardOpen || isSheetsModalOpen || isCalendarModalOpen || isRolloverModalOpen || isClearModalOpen || isShortcutsOpen;
+            const anyModalOpen = Boolean(pdfExportConfig) || isModalOpen || isWizardOpen || isSheetsModalOpen || isCalendarModalOpen || isRolloverModalOpen || isClearModalOpen || isShortcutsOpen;
 
             if (e.key === '?') {
                 e.preventDefault();
@@ -1271,7 +1274,8 @@ export default function App() {
         isCalendarModalOpen,
         isRolloverModalOpen,
         isClearModalOpen,
-        isShortcutsOpen
+        isShortcutsOpen,
+        pdfExportConfig
     ]);
 
     const handleBackup = () => {
@@ -1491,8 +1495,22 @@ export default function App() {
                     personalHolidays={effectiveHolidays}
                     academicYearStart={activeYear}
                     onBack={() => setPrintingAppts(null)}
+                    onOpenPdfExport={(appts) => setPdfExportConfig({ appts })}
                     lang={lang}
                 />
+                {pdfExportConfig && (
+                    <PdfExportModal
+                        initialAppts={pdfExportConfig.appts}
+                        allAppointments={appointments}
+                        clients={clients}
+                        effectiveHolidays={effectiveHolidays}
+                        academicYearStart={activeYear}
+                        hintClient={pdfExportConfig.client}
+                        onShowToast={showToast}
+                        onClose={() => setPdfExportConfig(null)}
+                        lang={lang}
+                    />
+                )}
             </Suspense>
         );
     }
@@ -1776,6 +1794,7 @@ export default function App() {
                         onBulkUpdateAppointments={handleBulkUpdateAppointments}
                         onShowToast={showToast}
                         onPrintGroup={(appts) => setPrintingAppts(appts)}
+                        onOpenPdfExport={(appts, client) => setPdfExportConfig({ appts, client })}
                         onOpenWizard={() => openWizard(null)}
                         lang={lang}
                     />
@@ -1791,6 +1810,7 @@ export default function App() {
                         onDelete={handleDelete}
                         onPrint={(appt) => { setIsModalOpen(false); setPrintingAppts([appt]); }}
                         onOpenWizard={(appt) => { setIsModalOpen(false); openWizard(appt); }}
+                        onOpenPdfExport={(appts, client) => setPdfExportConfig({ appts, client })}
                         personalHolidays={effectiveHolidays}
                         academicYearStart={activeYear}
                         availableTags={allTags}
@@ -1851,6 +1871,20 @@ export default function App() {
                         onUpdateClientCalendar={handleUpdateClientCalendar}
                         onShowToast={showToast}
                         onClose={() => setIsCalendarModalOpen(false)}
+                        lang={lang}
+                    />
+                )}
+
+                {pdfExportConfig && (
+                    <PdfExportModal
+                        initialAppts={pdfExportConfig.appts}
+                        allAppointments={appointments}
+                        clients={clients}
+                        effectiveHolidays={effectiveHolidays}
+                        academicYearStart={activeYear}
+                        hintClient={pdfExportConfig.client}
+                        onShowToast={showToast}
+                        onClose={() => setPdfExportConfig(null)}
                         lang={lang}
                     />
                 )}

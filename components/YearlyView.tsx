@@ -486,7 +486,7 @@ export const YearlyView: React.FC<Props> = ({
         if (blockingEvent) {
             const evStyle = Logic.getEventCategoryStyle(blockingEvent.category);
             return {
-                className: `${evStyle.bg} text-white font-bold cursor-pointer hover:opacity-90 shadow-xs`
+                className: `${evStyle.bg} text-white font-bold cursor-pointer hover:opacity-90 shadow-sm`
             };
         }
         if (isPersonal) return { className: 'bg-[#374355] text-white cursor-pointer hover:bg-[#53657D]' };
@@ -803,7 +803,7 @@ export const YearlyView: React.FC<Props> = ({
                                         <button
                                             key={idx}
                                             onClick={() => toggleDayFilter(idx)}
-                                            className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors ${active ? 'bg-[#0081D5] text-white border-[#0081D5] shadow-xs' : 'bg-white text-[#53657D] border-[#ADB9C9] hover:bg-[#EBEFF3]'}`}
+                                            className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors ${active ? 'bg-[#0081D5] text-white border-[#0081D5] shadow-sm' : 'bg-white text-[#53657D] border-[#ADB9C9] hover:bg-[#EBEFF3]'}`}
                                         >
                                             {dayName}
                                         </button>

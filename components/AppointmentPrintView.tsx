@@ -10,6 +10,7 @@ interface Props {
     personalHolidays: PersonalHolidays;
     academicYearStart: number;
     onBack: () => void;
+    onOpenPdfExport?: (appts: Appointment[]) => void;
     lang: Language;
 }
 
@@ -27,7 +28,7 @@ interface DayItem {
 }
 
 export const AppointmentPrintView: React.FC<Props> = ({
-    appts, allAppointments, personalHolidays, academicYearStart, onBack, lang
+    appts, allAppointments, personalHolidays, academicYearStart, onBack, onOpenPdfExport, lang
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
     const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
@@ -75,14 +76,17 @@ export const AppointmentPrintView: React.FC<Props> = ({
                 items.push({ details: holiday });
             } else if (activeItems.length > 0) {
                 status = 'Lesson';
-                items = activeItems.map(item => ({
-                    appt: item.appt,
-                    isSub: item.isSub,
-                    timeStr: Logic.formatTime(item.appt.startHour, item.appt.startMinute)
-                })).sort((a, b) => {
-                    const timeA = (a.appt!.startHour * 60) + a.appt!.startMinute;
-                    const timeB = (b.appt!.startHour * 60) + b.appt!.startMinute;
-                    return timeA - timeB;
+                items = activeItems.map(item => {
+                    const eff = Logic.getEffectiveTime(item.appt, dayOfWeek);
+                    return {
+                        appt: item.appt,
+                        isSub: item.isSub,
+                        timeStr: Logic.formatTime(eff.startHour, eff.startMinute)
+                    };
+                }).sort((a, b) => {
+                    const ta = Logic.getEffectiveTime(a.appt!, dayOfWeek);
+                    const tb = Logic.getEffectiveTime(b.appt!, dayOfWeek);
+                    return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
                 });
             } else {
                 const potentialAppts = appts.filter(a => a.daysOfWeek.includes(dayOfWeek));
@@ -97,12 +101,14 @@ export const AppointmentPrintView: React.FC<Props> = ({
 
                 if (outsideActiveAppts.length > 0) {
                     for (const pot of potentialAppts) {
-                        const startA = pot.startHour * 60 + pot.startMinute;
-                        const endA = startA + pot.durationMinutes;
+                        const potEff = Logic.getEffectiveTime(pot, dayOfWeek);
+                        const startA = potEff.startHour * 60 + potEff.startMinute;
+                        const endA = startA + potEff.durationMinutes;
 
                         for (const out of outsideActiveAppts) {
-                            const startB = out.startHour * 60 + out.startMinute;
-                            const endB = startB + out.durationMinutes;
+                            const outEff = Logic.getEffectiveTime(out, dayOfWeek);
+                            const startB = outEff.startHour * 60 + outEff.startMinute;
+                            const endB = startB + outEff.durationMinutes;
 
                             if (startA < endB && startB < endA) {
                                 isBlocked = true;
@@ -207,9 +213,13 @@ export const AppointmentPrintView: React.FC<Props> = ({
                     <button
                         disabled={isGeneratingPdf}
                         onClick={async () => {
+                            if (onOpenPdfExport) {
+                                onOpenPdfExport(appts);
+                                return;
+                            }
                             setIsGeneratingPdf(true);
                             try {
-                                await Logic.generateGroupPDF(appts, personalHolidays, academicYearStart);
+                                await Logic.generateGroupPDF(appts, personalHolidays, academicYearStart, { lang });
                             } finally {
                                 setIsGeneratingPdf(false);
                             }
@@ -273,7 +283,7 @@ export const AppointmentPrintView: React.FC<Props> = ({
                                             <span>{a.title} ({days})</span>
                                         </div>
                                         <div className="flex items-center gap-3">
-                                            <span className="font-mono text-[#53657D]">{Logic.formatTime(a.startHour, a.startMinute)} - {Logic.formatTime(a.startHour + Math.floor((a.startMinute + a.durationMinutes) / 60), (a.startMinute + a.durationMinutes) % 60)}</span>
+                                            <span className="font-mono text-[#53657D]">{Logic.formatScheduleTimeSummary(a, lang)}</span>
                                             <span className="bg-[#EBEFF3] text-[#374355] px-1.5 rounded font-bold">{count}</span>
                                         </div>
                                     </div>
