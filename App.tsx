@@ -55,6 +55,7 @@ const RolloverModal = lazy(() => import('./components/RolloverModal').then(m => 
 const WeekByWeekView = lazy(() => import('./components/WeekByWeekView').then(m => ({ default: m.WeekByWeekView })));
 const SchedulingWizardModal = lazy(() => import('./components/SchedulingWizardModal').then(m => ({ default: m.SchedulingWizardModal })));
 const GoogleSheetsModal = lazy(() => import('./components/GoogleSheetsModal').then(m => ({ default: m.GoogleSheetsModal })));
+const GoogleCalendarSyncModal = lazy(() => import('./components/GoogleCalendarSyncModal').then(m => ({ default: m.GoogleCalendarSyncModal })));
 
 const STORAGE_KEY_V4 = 'efl_scheduler_years_v4';
 const TEMPLATE_KEY = 'efl_msg_template';
@@ -176,6 +177,7 @@ const Header = ({
     onRestore,
     onClear,
     onOpenSheets,
+    onOpenCalendarSync,
     onJumpToConflict,
     onOpenShortcuts,
     onLock,
@@ -195,6 +197,7 @@ const Header = ({
     onRestore: (e: React.ChangeEvent<HTMLInputElement>) => void;
     onClear: () => void;
     onOpenSheets: () => void;
+    onOpenCalendarSync: () => void;
     onJumpToConflict: () => void;
     onOpenShortcuts: () => void;
     onLock: () => void;
@@ -304,6 +307,15 @@ const Header = ({
                     )}
                 </button>
 
+                <button
+                    onClick={onOpenCalendarSync}
+                    title={t.gcal_title}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#0081D5]/40 text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 transition-colors whitespace-nowrap"
+                >
+                    <Calendar size={15} />
+                    <span className="hidden xl:inline">{t.gcal_btn}</span>
+                </button>
+
                 <button onClick={onOpenShortcuts} title={t.shortcuts_title} className="hidden lg:flex p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg items-center">
                     <Keyboard size={17} />
                 </button>
@@ -337,6 +349,7 @@ export default function App() {
     const [isRolloverModalOpen, setIsRolloverModalOpen] = useState(false);
     const [isWizardOpen, setIsWizardOpen] = useState(false);
     const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
+    const [isCalendarModalOpen, setIsCalendarModalOpen] = useState(false);
     const [linkedSheet, setLinkedSheet] = useState<LinkedSheetInfo | null>(() => {
         try {
             const raw = safeStorageGet(SHEET_LINK_KEY);
@@ -1075,12 +1088,8 @@ export default function App() {
         );
     };
 
-    const frequenciesCanOverlap = (freqA: string, freqB: string): boolean => {
-        if (freqA === '1st_3rd' && freqB === '2nd_4th') return false;
-        if (freqA === '2nd_4th' && freqB === '1st_3rd') return false;
-        if (freqA === 'Monthly' && freqB === '2nd_4th') return false;
-        if (freqA === '2nd_4th' && freqB === 'Monthly') return false;
-        return true;
+    const weeksCanOverlap = (weeksA: number[], weeksB: number[]): boolean => {
+        return weeksA.some(w => weeksB.includes(w));
     };
 
     const getDayConflictSet = (dayAppts: Appointment[], dayIdx: number): Set<string> => {
@@ -1090,14 +1099,14 @@ export default function App() {
             const a = active[i];
             const aStart = a.startHour * 60 + a.startMinute;
             const aEnd = aStart + a.durationMinutes;
-            const aFreq = (a.dayFrequencies && a.dayFrequencies[dayIdx]) || a.frequency || 'Weekly';
+            const aWeeks = Logic.getEffectiveWeeksOfMonth(a, dayIdx);
             for (let j = i + 1; j < active.length; j++) {
                 const b = active[j];
                 const bStart = b.startHour * 60 + b.startMinute;
                 const bEnd = bStart + b.durationMinutes;
                 if (aStart < bEnd && bStart < aEnd) {
-                    const bFreq = (b.dayFrequencies && b.dayFrequencies[dayIdx]) || b.frequency || 'Weekly';
-                    if (frequenciesCanOverlap(aFreq, bFreq)) {
+                    const bWeeks = Logic.getEffectiveWeeksOfMonth(b, dayIdx);
+                    if (weeksCanOverlap(aWeeks, bWeeks)) {
                         conflictIds.add(a.id);
                         conflictIds.add(b.id);
                     }
@@ -1112,9 +1121,9 @@ export default function App() {
         filteredWeeklyAppointments.forEach(a => {
             (a.daysOfWeek || []).forEach(d => {
                 if (d < 0 || d >= 7) return;
-                const dayFreq = (a.dayFrequencies && a.dayFrequencies[d]) || a.frequency || 'Weekly';
-                if (weekPattern === 'weekA' && dayFreq === '2nd_4th') return;
-                if (weekPattern === 'weekB' && (dayFreq === '1st_3rd' || dayFreq === 'Monthly')) return;
+                const weeks = Logic.getEffectiveWeeksOfMonth(a, d);
+                if (weekPattern === 'weekA' && !weeks.includes(1) && !weeks.includes(3)) return;
+                if (weekPattern === 'weekB' && !weeks.includes(2) && !weeks.includes(4)) return;
                 buckets[d].push(a);
             });
         });
@@ -1172,6 +1181,7 @@ export default function App() {
                 else if (isModalOpen) setIsModalOpen(false);
                 else if (isWizardOpen) { setIsWizardOpen(false); setWizardTargetAppt(null); }
                 else if (isSheetsModalOpen) { setIsSheetsModalOpen(false); setIsPostLoginSheetsPrompt(false); }
+                else if (isCalendarModalOpen) setIsCalendarModalOpen(false);
                 else if (isRolloverModalOpen) setIsRolloverModalOpen(false);
                 else if (isClearModalOpen) setIsClearModalOpen(false);
                 return;
@@ -1180,7 +1190,7 @@ export default function App() {
             if (isTyping) return;
             if (printingAppts) return;
 
-            const anyModalOpen = isModalOpen || isWizardOpen || isSheetsModalOpen || isRolloverModalOpen || isClearModalOpen || isShortcutsOpen;
+            const anyModalOpen = isModalOpen || isWizardOpen || isSheetsModalOpen || isCalendarModalOpen || isRolloverModalOpen || isClearModalOpen || isShortcutsOpen;
 
             if (e.key === '?') {
                 e.preventDefault();
@@ -1227,6 +1237,7 @@ export default function App() {
         isModalOpen,
         isWizardOpen,
         isSheetsModalOpen,
+        isCalendarModalOpen,
         isRolloverModalOpen,
         isClearModalOpen,
         isShortcutsOpen
@@ -1372,6 +1383,36 @@ export default function App() {
         });
     }, []);
 
+    const handleUpdateClientCalendar = useCallback((clientId: string, calendarId: string, calendarName: string) => {
+        setStore(prev => ({
+            ...prev,
+            clients: (prev.clients || []).map(c =>
+                c.id === clientId
+                    ? { ...c, googleCalendarId: calendarId, googleCalendarName: calendarName }
+                    : c
+            )
+        }));
+    }, []);
+
+    const handleBulkUpdateAppointments = useCallback((updatedList: Appointment[]) => {
+        if (updatedList.length === 0) return;
+        const map = new Map(updatedList.map(a => [a.id, Logic.sanitizeAppointment(a)]));
+        setStore(prev => {
+            const yearKey = String(prev.activeYear);
+            const yearData = prev.years[yearKey] || { appointments: [], personalHolidays: {}, events: [] };
+            return {
+                ...prev,
+                years: {
+                    ...prev.years,
+                    [yearKey]: {
+                        ...yearData,
+                        appointments: yearData.appointments.map(a => map.get(a.id) || a)
+                    }
+                }
+            };
+        });
+    }, []);
+
     const handleDeleteClient = useCallback((clientId: string) => {
         setStore(prev => {
             const nextClients = (prev.clients || []).filter(c => c.id !== clientId);
@@ -1441,6 +1482,7 @@ export default function App() {
                 onRestore={handleRestore}
                 onClear={() => setIsClearModalOpen(true)}
                 onOpenSheets={() => { setIsPostLoginSheetsPrompt(false); setIsSheetsModalOpen(true); }}
+                onOpenCalendarSync={() => setIsCalendarModalOpen(true)}
                 onJumpToConflict={handleJumpToFirstConflict}
                 onOpenShortcuts={() => setIsShortcutsOpen(true)}
                 onLock={handleLockApp}
@@ -1700,6 +1742,7 @@ export default function App() {
                         clients={clients}
                         onUpsertClient={handleUpsertClient}
                         onDeleteClient={handleDeleteClient}
+                        onBulkUpdateAppointments={handleBulkUpdateAppointments}
                         onShowToast={showToast}
                         onPrintGroup={(appts) => setPrintingAppts(appts)}
                         onOpenWizard={() => openWizard(null)}
@@ -1721,6 +1764,7 @@ export default function App() {
                         academicYearStart={activeYear}
                         availableTags={allTags}
                         clients={clients}
+                        allAppointments={appointments}
                         lang={lang}
                         messageTemplate={messageTemplate}
                         onUpdateTemplate={setMessageTemplate}
@@ -1758,6 +1802,22 @@ export default function App() {
                         onMarkSynced={() => { setSyncStatus('synced'); setSyncError(null); }}
                         onShowToast={showToast}
                         onClose={() => { setIsSheetsModalOpen(false); setIsPostLoginSheetsPrompt(false); }}
+                        lang={lang}
+                    />
+                )}
+
+                {isCalendarModalOpen && (
+                    <GoogleCalendarSyncModal
+                        appointments={appointments}
+                        clients={clients}
+                        effectiveHolidays={effectiveHolidays}
+                        academicYearStart={activeYear}
+                        user={googleUser}
+                        token={googleToken}
+                        onAuthChange={handleGoogleAuthChange}
+                        onUpdateClientCalendar={handleUpdateClientCalendar}
+                        onShowToast={showToast}
+                        onClose={() => setIsCalendarModalOpen(false)}
                         lang={lang}
                     />
                 )}

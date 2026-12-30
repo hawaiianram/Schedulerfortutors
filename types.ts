@@ -12,6 +12,9 @@ export interface Appointment {
     // Optional per-day frequency overrides (e.g. Wed 1st_3rd, Thu Weekly)
     dayFrequencies?: Record<number, 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly'>;
 
+    // Optional custom weeks of the month (sorted unique subset of 1..5, e.g. [1,2,3] or [1,4])
+    weeksOfMonth?: number[];
+
     startHour: number;
     startMinute: number;
     durationMinutes: number;
@@ -104,6 +107,8 @@ export interface ClientProfile {
     observeSummerVacation?: boolean;
     skipFifthWeek?: boolean;
     programQuotas?: ProgramQuota[];
+    googleCalendarId?: string;
+    googleCalendarName?: string;
     recurringBlackouts: RecurringBlackout[];
     oneOffBlackouts?: OneOffBlackout[];
 }
@@ -124,6 +129,7 @@ export interface AutoScheduleParams {
     daysOfWeek: number[];
     frequency: 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly';
     dayFrequencies?: Record<number, 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly'>;
+    weeksOfMonth?: number[];
     startHour: number;
     startMinute: number;
     durationMinutes: number;

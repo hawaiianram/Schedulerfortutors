@@ -120,7 +120,7 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                     const width = 100 / layout.total;
                     const left = layout.col * width;
 
-                    const dayFreq = (appt.dayFrequencies && appt.dayFrequencies[dayIndex]) || appt.frequency || 'Weekly';
+                    const effectiveWeeks = Logic.getEffectiveWeeksOfMonth(appt, dayIndex);
                     const hasConflict = conflictingIds
                         ? conflictingIds.has(appt.id)
                         : (layout.total > 1 && !appt.isSubstitute);
@@ -135,13 +135,7 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                     const hasTextbooks = appt.textbooks && appt.textbooks.length > 0;
                     const studentCount = appt.roster ? appt.roster.length : 0;
 
-                    const freqBadge = dayFreq === '1st_3rd'
-                        ? { label: t.week_pattern_a_badge, cls: 'bg-indigo-600 text-white' }
-                        : dayFreq === '2nd_4th'
-                            ? { label: t.week_pattern_b_badge, cls: 'bg-amber-600 text-white' }
-                            : dayFreq === 'Monthly'
-                                ? { label: t.week_pattern_m_badge, cls: 'bg-slate-600 text-white' }
-                                : null;
+                    const freqBadge = Logic.formatWeeksBadge(effectiveWeeks, lang);
 
                     return (
                         <div

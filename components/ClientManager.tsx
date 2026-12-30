@@ -30,6 +30,7 @@ import {
     MapPin,
     ExternalLink
 } from 'lucide-react';
+import { MiniCalendarDatePicker } from './MiniCalendarDatePicker';
 
 interface Props {
     clients: ClientProfile[];
@@ -39,6 +40,7 @@ interface Props {
     messageTemplate: string;
     onUpsertClient: (client: ClientProfile, assignedClassIds: string[]) => void;
     onDeleteClient: (clientId: string) => void;
+    onBulkUpdateAppointments?: (updated: Appointment[]) => void;
     onShowToast?: (msg: string, type?: 'success' | 'error') => void;
     lang: Language;
 }
@@ -62,9 +64,6 @@ const makeEmptyDraft = (): ClientProfile => ({
     oneOffBlackouts: []
 });
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1);
-const DAY_OPTIONS = Array.from({ length: 31 }, (_, i) => i + 1);
-
 export const ClientManager: React.FC<Props> = ({
     clients,
     appointments,
@@ -73,6 +72,7 @@ export const ClientManager: React.FC<Props> = ({
     messageTemplate,
     onUpsertClient,
     onDeleteClient,
+    onBulkUpdateAppointments,
     onShowToast,
     lang
 }) => {
@@ -269,9 +269,9 @@ export const ClientManager: React.FC<Props> = ({
         onShowToast?.(t.client_saved_toast, 'success');
     };
 
-    const handleCombinedPdf = async (appts: Appointment[]) => {
+    const handleCombinedPdf = async (appts: Appointment[], client?: ClientProfile) => {
         if (appts.length === 0) return;
-        const res = await Logic.generateGroupPDF(appts, effectiveHolidays, academicYearStart);
+        const res = await Logic.generateGroupPDF(appts, effectiveHolidays, academicYearStart, { client, lang });
         if (!res) onShowToast?.(t.export_empty_error, 'error');
     };
 
@@ -637,23 +637,22 @@ export const ClientManager: React.FC<Props> = ({
                                 placeholder={t.client_period_label_placeholder}
                                 className="flex-1 min-w-[140px] px-2.5 py-1 text-xs border border-[#ADB9C9] rounded bg-white"
                             />
-                            <div className="flex items-center gap-1 text-xs">
-                                <select value={recStartM} onChange={(e) => setRecStartM(Number(e.target.value))} className="px-1.5 py-1 border border-[#ADB9C9] rounded bg-white">
-                                    {MONTH_OPTIONS.map(m => <option key={m} value={m}>{m}</option>)}
-                                </select>
-                                <span>/</span>
-                                <select value={recStartD} onChange={(e) => setRecStartD(Number(e.target.value))} className="px-1.5 py-1 border border-[#ADB9C9] rounded bg-white">
-                                    {DAY_OPTIONS.map(d => <option key={d} value={d}>{d}</option>)}
-                                </select>
-                                <span className="px-0.5">–</span>
-                                <select value={recEndM} onChange={(e) => setRecEndM(Number(e.target.value))} className="px-1.5 py-1 border border-[#ADB9C9] rounded bg-white">
-                                    {MONTH_OPTIONS.map(m => <option key={m} value={m}>{m}</option>)}
-                                </select>
-                                <span>/</span>
-                                <select value={recEndD} onChange={(e) => setRecEndD(Number(e.target.value))} className="px-1.5 py-1 border border-[#ADB9C9] rounded bg-white">
-                                    {DAY_OPTIONS.map(d => <option key={d} value={d}>{d}</option>)}
-                                </select>
-                            </div>
+                            <MiniCalendarDatePicker
+                                mode="recurring-range"
+                                startMonth={recStartM}
+                                startDay={recStartD}
+                                endMonth={recEndM}
+                                endDay={recEndD}
+                                academicYearStart={academicYearStart}
+                                lang={lang}
+                                compact
+                                onChange={(sm, sd, em, ed) => {
+                                    setRecStartM(sm);
+                                    setRecStartD(sd);
+                                    setRecEndM(em);
+                                    setRecEndD(ed);
+                                }}
+                            />
                             <button
                                 type="button"
                                 onClick={() => addRecurringRule()}
@@ -687,9 +686,20 @@ export const ClientManager: React.FC<Props> = ({
                                 placeholder={t.client_period_label_placeholder}
                                 className="flex-1 min-w-[140px] px-2.5 py-1 text-xs border border-[#ADB9C9] rounded bg-white"
                             />
-                            <input type="date" value={oneStart} onChange={(e) => { setOneStart(e.target.value); if (oneEnd < e.target.value) setOneEnd(e.target.value); }} className="px-2 py-1 text-xs border border-[#ADB9C9] rounded bg-white" />
-                            <span className="text-xs">–</span>
-                            <input type="date" value={oneEnd} min={oneStart} onChange={(e) => setOneEnd(e.target.value)} className="px-2 py-1 text-xs border border-[#ADB9C9] rounded bg-white" />
+                            <MiniCalendarDatePicker
+                                mode="range"
+                                startDate={oneStart}
+                                endDate={oneEnd}
+                                academicYearStart={academicYearStart}
+                                minDate={`${academicYearStart}-04-01`}
+                                maxDate={`${academicYearStart + 1}-03-31`}
+                                lang={lang}
+                                compact
+                                onChange={(start, end) => {
+                                    setOneStart(start);
+                                    setOneEnd(end);
+                                }}
+                            />
                             <button type="button" onClick={addOneOffRule} className="px-2.5 py-1 bg-[#374355] text-white rounded text-xs font-bold hover:bg-[#2a3342]">
                                 {t.client_add_period_btn}
                             </button>
@@ -846,6 +856,11 @@ export const ClientManager: React.FC<Props> = ({
                                                 {b.label} ({b.startDate.slice(5)}{b.endDate !== b.startDate ? `–${b.endDate.slice(5)}` : ''})
                                             </span>
                                         ))}
+                                        {client.googleCalendarName && (
+                                            <span className="px-2 py-0.5 rounded bg-[#0F9D58]/10 text-[#0F9D58] text-[10px] font-bold">
+                                                {t.gcal_saved_label}: {client.googleCalendarName}
+                                            </span>
+                                        )}
                                     </div>
                                 )}
 
@@ -858,7 +873,7 @@ export const ClientManager: React.FC<Props> = ({
                                         <button
                                             type="button"
                                             disabled={assigned.length === 0}
-                                            onClick={() => handleCombinedPdf(assigned)}
+                                            onClick={() => handleCombinedPdf(assigned, client)}
                                             className="px-2.5 py-1.5 rounded-lg bg-[#0081D5]/10 hover:bg-[#0081D5]/20 text-[#0081D5] text-xs font-bold flex items-center gap-1 disabled:opacity-40"
                                         >
                                             <FileText size={13} /> {t.client_combined_pdf}
@@ -880,6 +895,38 @@ export const ClientManager: React.FC<Props> = ({
                                             {lineCopied ? <Check size={13} /> : <Share2 size={13} />}
                                             {lineCopied ? t.copied : t.client_combined_line}
                                         </button>
+                                        {onBulkUpdateAppointments && (() => {
+                                            const fillable = assigned
+                                                .map(a => ({
+                                                    appt: a,
+                                                    info: Logic.getFifthWeekFillCandidates(a, effectiveHolidays, academicYearStart, appointments)
+                                                }))
+                                                .filter(x => x.info.shortfall > 0 && x.info.candidates.some(c => c.conflicts.length === 0));
+                                            if (fillable.length === 0) return null;
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const updates: Appointment[] = [];
+                                                        let addedTotal = 0;
+                                                        fillable.forEach(({ appt }) => {
+                                                            const res = Logic.applyFifthWeekAutoFill(appt, effectiveHolidays, academicYearStart, appointments);
+                                                            if (res.addedDates.length > 0) {
+                                                                updates.push(res.updated);
+                                                                addedTotal += res.addedDates.length;
+                                                            }
+                                                        });
+                                                        if (updates.length > 0) {
+                                                            onBulkUpdateAppointments(updates);
+                                                            onShowToast?.(`${addedTotal} ${t.fifth_fill_toast}`, 'success');
+                                                        }
+                                                    }}
+                                                    className="px-2.5 py-1.5 rounded-lg bg-[#FF9947]/15 hover:bg-[#FF9947]/25 text-[#B45309] text-xs font-bold flex items-center gap-1"
+                                                >
+                                                    <Calendar size={13} /> {t.fifth_fill_client_btn} ({fillable.length})
+                                                </button>
+                                            );
+                                        })()}
                                     </div>
                                 </div>
 
@@ -912,7 +959,7 @@ export const ClientManager: React.FC<Props> = ({
                                                         <div className="flex items-center gap-1 flex-shrink-0">
                                                             <button
                                                                 type="button"
-                                                                onClick={() => Logic.generateGroupPDF([appt], effectiveHolidays, academicYearStart)}
+                                                                onClick={() => Logic.generateGroupPDF([appt], effectiveHolidays, academicYearStart, { client, lang })}
                                                                 className="px-2 py-1 rounded bg-white border border-[#ADB9C9] text-[#0081D5] font-bold hover:bg-[#0081D5]/10"
                                                                 title="PDF"
                                                             >

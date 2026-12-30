@@ -23,6 +23,8 @@ import {
     ShieldCheck,
     ExternalLink
 } from 'lucide-react';
+import { MiniCalendarDatePicker } from './MiniCalendarDatePicker';
+import { WeeksOfMonthPicker } from './WeeksOfMonthPicker';
 
 interface Props {
     appointments: Appointment[];
@@ -54,6 +56,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
         daysOfWeek: source?.daysOfWeek?.length ? [...source.daysOfWeek] : [1],
         frequency: source?.frequency || 'Weekly',
         ...(source?.dayFrequencies ? { dayFrequencies: { ...source.dayFrequencies } } : {}),
+        ...(source?.weeksOfMonth && source.weeksOfMonth.length > 0 ? { weeksOfMonth: [...source.weeksOfMonth] } : {}),
         startHour: source?.startHour ?? 16,
         startMinute: source?.startMinute ?? 0,
         durationMinutes: source?.durationMinutes ?? 45,
@@ -179,6 +182,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             location: params.location.trim(),
             frequency: params.frequency,
             ...(params.dayFrequencies ? { dayFrequencies: { ...params.dayFrequencies } } : { dayFrequencies: undefined }),
+            ...(params.weeksOfMonth && params.weeksOfMonth.length > 0 ? { weeksOfMonth: [...params.weeksOfMonth] } : { weeksOfMonth: undefined }),
             targetLessons: Math.max(0, params.targetLessons),
             completedLessons: existingAppt?.completedLessons ?? 0,
             daysOfWeek: [...params.daysOfWeek].sort(),
@@ -366,8 +370,8 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                 </div>
                             </div>
 
-                            {/* Time, Duration, Frequency */}
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            {/* Time & Duration */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label className="text-xs font-bold text-[#53657D] flex items-center gap-1 mb-1">
                                         <Clock size={12} /> {t.start_time}
@@ -393,51 +397,48 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                         className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
                                     />
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.global_freq}</label>
-                                    <select
-                                        value={params.frequency}
-                                        onChange={e => setParams(prev => ({
+                            </div>
+
+                            {/* Weeks of the Month Selector */}
+                            <div className="bg-[#EBEFF3]/50 border border-[#C9D3DF] rounded-xl p-3">
+                                <WeeksOfMonthPicker
+                                    selectedWeeks={Logic.getEffectiveWeeksOfMonth({
+                                        frequency: params.frequency,
+                                        weeksOfMonth: params.weeksOfMonth
+                                    })}
+                                    onChange={(nextWeeks) => {
+                                        const sorted = [...nextWeeks].sort((a, b) => a - b);
+                                        const key = sorted.join(',');
+                                        const nextFreq = Logic.frequencyFromWeeks(sorted);
+                                        const isPreset = key === '1,2,3,4,5' || key === '1,3' || key === '2,4' || key === '1';
+                                        setParams(prev => ({
                                             ...prev,
-                                            frequency: e.target.value as AutoScheduleParams['frequency'],
+                                            frequency: nextFreq,
+                                            weeksOfMonth: isPreset ? undefined : sorted,
                                             dayFrequencies: undefined
-                                        }))}
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                    >
-                                        <option value="Weekly">{t.freq_weekly}</option>
-                                        <option value="1st_3rd">{t.freq_1_3}</option>
-                                        <option value="2nd_4th">{t.freq_2_4}</option>
-                                        <option value="Monthly">{t.freq_monthly}</option>
-                                    </select>
-                                </div>
+                                        }));
+                                    }}
+                                    lang={lang}
+                                    compact
+                                />
                             </div>
 
                             {/* Date Window & Distribution */}
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <div>
+                                <div className="md:col-span-2">
                                     <label className="text-xs font-bold text-[#53657D] flex items-center gap-1 mb-1">
-                                        <Calendar size={12} /> {t.start_date}
+                                        <Calendar size={12} /> {t.wizard_date_window}
                                     </label>
-                                    <input
-                                        type="date"
-                                        min={yearMin}
-                                        max={yearMax}
-                                        value={params.startDate}
-                                        onChange={e => setParams(prev => ({ ...prev, startDate: e.target.value }))}
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-xs font-bold text-[#53657D] flex items-center gap-1 mb-1">
-                                        <Calendar size={12} /> {t.end_date}
-                                    </label>
-                                    <input
-                                        type="date"
-                                        min={params.startDate || yearMin}
-                                        max={yearMax}
-                                        value={params.endDate}
-                                        onChange={e => setParams(prev => ({ ...prev, endDate: e.target.value }))}
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                    <MiniCalendarDatePicker
+                                        mode="range"
+                                        startDate={params.startDate}
+                                        endDate={params.endDate}
+                                        minDate={yearMin}
+                                        maxDate={yearMax}
+                                        academicYearStart={academicYearStart}
+                                        lang={lang}
+                                        onChange={(start, end) => setParams(prev => ({ ...prev, startDate: start, endDate: end }))}
+                                        className="w-full"
                                     />
                                 </div>
                                 <div>

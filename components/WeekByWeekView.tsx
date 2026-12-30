@@ -800,20 +800,15 @@ export const WeekByWeekView: React.FC<Props> = ({
 
                                                 <div className="flex items-center flex-wrap gap-1 mt-0.5">
                                                     {(() => {
-                                                        const dayFreq = (appt.dayFrequencies && appt.dayFrequencies[day.dayIndex]) || appt.frequency || 'Weekly';
-                                                        if (dayFreq === '1st_3rd') {
-                                                            return <span className="bg-indigo-600 text-white px-1 rounded text-[8px] font-bold leading-tight">{t.week_pattern_a_badge}</span>;
-                                                        }
-                                                        if (dayFreq === '2nd_4th') {
-                                                            return <span className="bg-amber-600 text-white px-1 rounded text-[8px] font-bold leading-tight">{t.week_pattern_b_badge}</span>;
-                                                        }
-                                                        if (dayFreq === 'Monthly') {
-                                                            return <span className="bg-slate-600 text-white px-1 rounded text-[8px] font-bold leading-tight">{t.week_pattern_m_badge}</span>;
-                                                        }
-                                                        return null;
+                                                        const badge = Logic.formatWeeksBadge(
+                                                            Logic.getEffectiveWeeksOfMonth(appt, day.dayIndex),
+                                                            lang
+                                                        );
+                                                        if (!badge) return null;
+                                                        return <span className={`${badge.cls} px-1 rounded text-[8px] font-bold leading-tight`}>{badge.label}</span>;
                                                     })()}
                                                     {isDoubleBooked && (
-                                                        <span className="bg-[#D1335B] text-white px-1 py-0.2 rounded text-[8px] font-bold flex items-center gap-0.5">
+                                                        <span className="bg-[#D1335B] text-white px-1 py-0.5 rounded text-[8px] font-bold flex items-center gap-0.5">
                                                             <AlertTriangle size={8} /> {t.double_booked}
                                                         </span>
                                                     )}

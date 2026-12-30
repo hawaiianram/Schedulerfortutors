@@ -3,6 +3,7 @@ import { Appointment, PersonalHolidays, ClientProfile, Language } from '../types
 import { Logic } from '../utils/helpers';
 import { CONSTANTS } from '../constants';
 import { X, Plus, Calculator, Trash2, Palmtree, Download, Share2, Printer, Check, FileText, Book, Settings, RotateCcw, Wand2, Tag, Palette, Building2, MapPin, ExternalLink } from 'lucide-react';
+import { WeeksOfMonthPicker } from './WeeksOfMonthPicker';
 
 interface Props {
     appt: Appointment;
@@ -13,6 +14,7 @@ interface Props {
     onOpenWizard?: (a: Appointment) => void;
     availableTags?: string[];
     clients?: ClientProfile[];
+    allAppointments?: Appointment[];
     personalHolidays: PersonalHolidays;
     academicYearStart: number;
     lang: Language;
@@ -23,7 +25,7 @@ interface Props {
 const DEFAULT_TAG_PRESETS = ['Group', 'Private', 'Kids', 'Adult', 'Online', 'Exam Prep'];
 
 export const AppointmentModal: React.FC<Props> = ({
-    appt, onSave, onClose, onDelete, onPrint, onOpenWizard, availableTags = [], clients = [], personalHolidays, academicYearStart, lang, messageTemplate, onUpdateTemplate
+    appt, onSave, onClose, onDelete, onPrint, onOpenWizard, availableTags = [], clients = [], allAppointments = [], personalHolidays, academicYearStart, lang, messageTemplate, onUpdateTemplate
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
     const [formData, setFormData] = useState<Appointment>({
@@ -100,7 +102,8 @@ export const AppointmentModal: React.FC<Props> = ({
 
     const handleExportPDF = async () => {
         try {
-            const res = await Logic.generatePDF(formData, personalHolidays, academicYearStart);
+            const client = formData.clientId ? clients.find(c => c.id === formData.clientId) : undefined;
+            const res = await Logic.generatePDF(formData, personalHolidays, academicYearStart, { client, lang });
             if (!res) {
                 setExportNotice(t.export_empty_error);
                 setTimeout(() => setExportNotice(null), 3000);
@@ -456,15 +459,27 @@ export const AppointmentModal: React.FC<Props> = ({
                         </div>
                     </div>
 
-                    {/* Frequency Options */}
+                    {/* Weeks of the Month Selector */}
                     <div>
-                        <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.global_freq}</label>
-                        <select value={formData.frequency} onChange={e => setFormData({ ...formData, frequency: e.target.value as any })} className="w-full border border-[#ADB9C9] rounded p-2 bg-white text-[#374355]">
-                            <option value="Weekly">{t.freq_weekly}</option>
-                            <option value="1st_3rd">{t.freq_1_3}</option>
-                            <option value="2nd_4th">{t.freq_2_4}</option>
-                            <option value="Monthly">{t.freq_monthly}</option>
-                        </select>
+                        <WeeksOfMonthPicker
+                            selectedWeeks={Logic.getEffectiveWeeksOfMonth({
+                                frequency: formData.frequency,
+                                weeksOfMonth: formData.weeksOfMonth
+                            })}
+                            onChange={(nextWeeks) => {
+                                const sorted = [...nextWeeks].sort((a, b) => a - b);
+                                const key = sorted.join(',');
+                                const nextFreq = Logic.frequencyFromWeeks(sorted);
+                                const isPreset = key === '1,2,3,4,5' || key === '1,3' || key === '2,4' || key === '1';
+                                setFormData(prev => ({
+                                    ...prev,
+                                    frequency: nextFreq,
+                                    weeksOfMonth: isPreset ? undefined : sorted
+                                }));
+                            }}
+                            lang={lang}
+                            showOverrideHint={showAdvancedFreq && !!formData.dayFrequencies && Object.keys(formData.dayFrequencies).length > 0}
+                        />
 
                         {/* Per-Day Frequency Override */}
                         {formData.daysOfWeek.length > 1 && (
@@ -562,6 +577,42 @@ export const AppointmentModal: React.FC<Props> = ({
                         </div>
                         <button onClick={() => setFormData({ ...formData, targetLessons: scheduledCount, programId: undefined })} className="text-[#0081D5] p-1 hover:bg-[#0081D5]/10 rounded" title="Match target to scheduled count"><Calculator size={16} /></button>
                     </div>
+
+                    {(() => {
+                        if (scheduledCount >= formData.targetLessons) return null;
+                        const info = Logic.getFifthWeekFillCandidates(
+                            formData,
+                            personalHolidays,
+                            academicYearStart,
+                            allAppointments.length > 0 ? allAppointments : [formData]
+                        );
+                        const freeCount = info.candidates.filter(c => c.conflicts.length === 0).length;
+                        if (freeCount === 0) return null;
+                        return (
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FF9947]/10 border border-[#FF9947]/30 text-xs">
+                                <span className="text-[#92400E] font-medium">
+                                    <strong>{info.shortfall}</strong> {t.fifth_fill_short_msg} <strong>{freeCount}</strong> {t.fifth_fill_open_msg}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const res = Logic.applyFifthWeekAutoFill(
+                                            formData,
+                                            personalHolidays,
+                                            academicYearStart,
+                                            allAppointments.length > 0 ? allAppointments : [formData]
+                                        );
+                                        if (res.addedDates.length > 0) {
+                                            setFormData(res.updated);
+                                        }
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-[#FF9947] hover:bg-[#e88435] text-white font-bold text-[11px] whitespace-nowrap"
+                                >
+                                    {t.fifth_fill_btn} (+{Math.min(info.shortfall, freeCount)})
+                                </button>
+                            </div>
+                        );
+                    })()}
 
                     {onOpenWizard && (
                         <button

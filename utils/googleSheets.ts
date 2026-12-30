@@ -34,7 +34,8 @@ const CLASSES_HEADERS = [
     'color',
     'substituteTeachers',
     'clientId',
-    'programId'
+    'programId',
+    'weeksOfMonth'
 ];
 
 const CLIENTS_HEADERS = [
@@ -53,7 +54,9 @@ const CLIENTS_HEADERS = [
     'skipFifthWeek',
     'calendarPrefix',
     'exportFooter',
-    'programQuotas'
+    'programQuotas',
+    'googleCalendarId',
+    'googleCalendarName'
 ];
 
 const HOLIDAYS_HEADERS = ['year', 'date', 'label', 'type'];
@@ -136,7 +139,8 @@ export const computeSyncFingerprint = (
                         : [],
                     isSubstitute: Boolean(a.isSubstitute),
                     clientId: a.clientId || '',
-                    programId: a.programId || ''
+                    programId: a.programId || '',
+                    weeksOfMonth: a.weeksOfMonth ? [...a.weeksOfMonth].sort((x, y) => x - y) : []
                 }))
                 .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -175,7 +179,9 @@ export const computeSyncFingerprint = (
             skipFifthWeek: Boolean(c.skipFifthWeek),
             calendarPrefix: c.calendarPrefix || '',
             exportFooter: c.exportFooter || '',
-            programQuotas: [...(c.programQuotas || [])].sort((a, b) => a.id.localeCompare(b.id))
+            programQuotas: [...(c.programQuotas || [])].sort((a, b) => a.id.localeCompare(b.id)),
+            googleCalendarId: c.googleCalendarId || '',
+            googleCalendarName: c.googleCalendarName || ''
         }))
         .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -423,7 +429,9 @@ export const buildSheetRowsFromStore = (
             Boolean(c.skipFifthWeek),
             c.calendarPrefix || '',
             c.exportFooter || '',
-            c.programQuotas && c.programQuotas.length > 0 ? JSON.stringify(c.programQuotas) : ''
+            c.programQuotas && c.programQuotas.length > 0 ? JSON.stringify(c.programQuotas) : '',
+            c.googleCalendarId || '',
+            c.googleCalendarName || ''
         ]);
     });
     const holidaysRows: (string | number)[][] = [HOLIDAYS_HEADERS];
@@ -475,7 +483,8 @@ export const buildSheetRowsFromStore = (
                     ? JSON.stringify(appt.substituteTeachers)
                     : '',
                 appt.clientId || '',
-                appt.programId || ''
+                appt.programId || '',
+                appt.weeksOfMonth && appt.weeksOfMonth.length > 0 ? appt.weeksOfMonth.join(',') : ''
             ]);
         });
 
@@ -615,8 +624,8 @@ export const pushStoreToSheet = async (
             method: 'POST',
             body: JSON.stringify({
                 ranges: [
-                    `${SHEET_TABS.CLASSES}!A:W`,
-                    `${SHEET_TABS.CLIENTS}!A:P`,
+                    `${SHEET_TABS.CLASSES}!A:X`,
+                    `${SHEET_TABS.CLIENTS}!A:R`,
                     `${SHEET_TABS.HOLIDAYS}!A:D`,
                     `${SHEET_TABS.EVENTS}!A:H`,
                     `${SHEET_TABS.GENERATED}!A:O`,
@@ -770,7 +779,13 @@ export const pullYearsFromSheet = async (
                     })(),
                     isSubstitute: parseBool(String(get(row, 'isSubstitute'))),
                     clientId: String(get(row, 'clientId')).trim() || undefined,
-                    programId: String(get(row, 'programId')).trim() || undefined
+                    programId: String(get(row, 'programId')).trim() || undefined,
+                    weeksOfMonth: (() => {
+                        const raw = String(get(row, 'weeksOfMonth')).trim();
+                        if (!raw) return undefined;
+                        const nums = raw.split(/[,;\s]+/).map(s => parseInt(s, 10)).filter(n => !isNaN(n) && n >= 1 && n <= 5);
+                        return nums.length > 0 ? nums : undefined;
+                    })()
                 };
 
                 ensureYear(String(yearNum)).appointments.push(Logic.sanitizeAppointment(rawAppt));
@@ -810,7 +825,9 @@ export const pullYearsFromSheet = async (
                     skipFifthWeek: parseBool(String(get(row, 'skipFifthWeek'))),
                     calendarPrefix: String(get(row, 'calendarPrefix')).trim(),
                     exportFooter: String(get(row, 'exportFooter')).trim(),
-                    programQuotas: parseJsonArray(String(get(row, 'programQuotas')))
+                    programQuotas: parseJsonArray(String(get(row, 'programQuotas'))),
+                    googleCalendarId: String(get(row, 'googleCalendarId')).trim(),
+                    googleCalendarName: String(get(row, 'googleCalendarName')).trim()
                 }));
             });
         } else if (rangeName.startsWith(SHEET_TABS.HOLIDAYS) || rangeName.startsWith(`'${SHEET_TABS.HOLIDAYS}'`)) {

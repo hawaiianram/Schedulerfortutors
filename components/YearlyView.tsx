@@ -27,6 +27,7 @@ import {
     Building2
 } from 'lucide-react';
 import { SubstituteModal } from './SubstituteModal';
+import { MiniCalendarDatePicker } from './MiniCalendarDatePicker';
 
 type SortOption =
     | 'title_asc'
@@ -1075,13 +1076,16 @@ export const YearlyView: React.FC<Props> = ({
                                     <div className="grid grid-cols-2 gap-2">
                                         <div>
                                             <label className="text-[10px] font-bold text-[#8393A7] block mb-0.5">{t.end_date}</label>
-                                            <input
-                                                type="date"
-                                                min={selectedDate}
-                                                max={`${academicYearStart + 1}-03-31`}
-                                                value={quickEventEndDate}
-                                                onChange={e => setQuickEventEndDate(e.target.value)}
-                                                className="w-full px-2 py-1 text-xs border border-[#ADB9C9] rounded-lg bg-white text-[#374355]"
+                                            <MiniCalendarDatePicker
+                                                mode="single"
+                                                value={quickEventEndDate || selectedDate}
+                                                minDate={selectedDate}
+                                                maxDate={`${academicYearStart + 1}-03-31`}
+                                                academicYearStart={academicYearStart}
+                                                lang={lang}
+                                                compact
+                                                onChange={(dateStr) => setQuickEventEndDate(dateStr)}
+                                                className="w-full"
                                             />
                                         </div>
                                         <div>

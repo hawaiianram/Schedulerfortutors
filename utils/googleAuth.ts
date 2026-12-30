@@ -14,9 +14,12 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../firebase-applet-config.json';
 
-export const SHEETS_SCOPES = [
-    'https://www.googleapis.com/auth/spreadsheets'
+export const GOOGLE_SCOPES = [
+    'https://www.googleapis.com/auth/spreadsheets',
+    'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+    'https://www.googleapis.com/auth/calendar.events'
 ];
+export const SHEETS_SCOPES = GOOGLE_SCOPES;
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -25,7 +28,7 @@ const auth = getAuth(app);
 const persistenceReady = setPersistence(auth, browserSessionPersistence).catch(() => {});
 
 const provider = new GoogleAuthProvider();
-SHEETS_SCOPES.forEach(scope => provider.addScope(scope));
+GOOGLE_SCOPES.forEach(scope => provider.addScope(scope));
 
 // Keep Google Sheets OAuth access token strictly in memory (never localStorage/sessionStorage).
 let isSigningIn = false;

@@ -3,6 +3,7 @@ import { Appointment, PersonalHolidays, CalendarEvent, CalendarEventCategory, Cl
 import { Logic } from '../utils/helpers';
 import { CONSTANTS } from '../constants';
 import { ClientManager } from './ClientManager';
+import { MiniCalendarDatePicker } from './MiniCalendarDatePicker';
 import {
     Users,
     Calendar,
@@ -53,6 +54,7 @@ interface Props {
     clients?: ClientProfile[];
     onUpsertClient?: (client: ClientProfile, assignedClassIds: string[]) => void;
     onDeleteClient?: (clientId: string) => void;
+    onBulkUpdateAppointments?: (updated: Appointment[]) => void;
     onShowToast?: (msg: string, type?: 'success' | 'error') => void;
     onPrintGroup: (appts: Appointment[]) => void;
     onOpenWizard?: () => void;
@@ -83,6 +85,7 @@ export const ReportsView: React.FC<Props> = ({
     clients = [],
     onUpsertClient,
     onDeleteClient,
+    onBulkUpdateAppointments,
     onShowToast,
     onPrintGroup,
     onOpenWizard,
@@ -1092,30 +1095,22 @@ export const ReportsView: React.FC<Props> = ({
                                                 className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
                                             />
                                         </div>
-                                        <div className="sm:col-span-2">
-                                            <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.start_date}</label>
-                                            <input
-                                                type="date"
-                                                required
-                                                min={yearMinDate}
-                                                max={yearMaxDate}
-                                                value={eventStartDate}
-                                                onChange={(e) => {
-                                                    setEventStartDate(e.target.value);
-                                                    if (!eventEndDate || eventEndDate < e.target.value) setEventEndDate(e.target.value);
+                                        <div className="sm:col-span-4">
+                                            <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.wizard_date_window}</label>
+                                            <MiniCalendarDatePicker
+                                                mode="range"
+                                                startDate={eventStartDate}
+                                                endDate={eventEndDate || eventStartDate}
+                                                minDate={yearMinDate}
+                                                maxDate={yearMaxDate}
+                                                academicYearStart={academicYearStart}
+                                                lang={lang}
+                                                onChange={(start, end) => {
+                                                    setEventStartDate(start);
+                                                    setEventEndDate(end);
+                                                    setEventFormError(null);
                                                 }}
-                                                className="w-full border border-[#ADB9C9] rounded-lg px-2 py-2 text-xs bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                            />
-                                        </div>
-                                        <div className="sm:col-span-2">
-                                            <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.end_date}</label>
-                                            <input
-                                                type="date"
-                                                min={eventStartDate || yearMinDate}
-                                                max={yearMaxDate}
-                                                value={eventEndDate}
-                                                onChange={(e) => setEventEndDate(e.target.value)}
-                                                className="w-full border border-[#ADB9C9] rounded-lg px-2 py-2 text-xs bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                                className="w-full"
                                             />
                                         </div>
                                         <div className="sm:col-span-2">
@@ -1266,34 +1261,22 @@ export const ReportsView: React.FC<Props> = ({
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                                <div className="sm:col-span-3">
-                                    <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.start_date}</label>
-                                    <input
-                                        type="date"
-                                        min={yearMinDate}
-                                        max={yearMaxDate}
-                                        value={holidayStartDate}
-                                        onChange={(e) => {
-                                            setHolidayStartDate(e.target.value);
-                                            if (holidayEndDate && holidayEndDate < e.target.value) setHolidayEndDate('');
+                                <div className="sm:col-span-6">
+                                    <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.wizard_date_window}</label>
+                                    <MiniCalendarDatePicker
+                                        mode="range"
+                                        startDate={holidayStartDate}
+                                        endDate={holidayEndDate || holidayStartDate}
+                                        minDate={yearMinDate}
+                                        maxDate={yearMaxDate}
+                                        academicYearStart={academicYearStart}
+                                        lang={lang}
+                                        onChange={(start, end) => {
+                                            setHolidayStartDate(start);
+                                            setHolidayEndDate(end === start ? '' : end);
                                             setHolidayFormError(null);
                                         }}
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-2.5 py-2 text-sm bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                        required
-                                    />
-                                </div>
-                                <div className="sm:col-span-3">
-                                    <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.end_date}</label>
-                                    <input
-                                        type="date"
-                                        min={holidayStartDate || yearMinDate}
-                                        max={yearMaxDate}
-                                        value={holidayEndDate}
-                                        onChange={(e) => {
-                                            setHolidayEndDate(e.target.value);
-                                            setHolidayFormError(null);
-                                        }}
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-2.5 py-2 text-sm bg-white text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                        className="w-full"
                                     />
                                 </div>
                                 <div className="sm:col-span-4">
@@ -1450,16 +1433,18 @@ export const ReportsView: React.FC<Props> = ({
                                                     </td>
                                                     <td className="px-4 py-2.5 font-mono text-xs text-[#374355]">
                                                         {isEditing ? (
-                                                            <input
-                                                                type="date"
-                                                                min={yearMinDate}
-                                                                max={yearMaxDate}
+                                                            <MiniCalendarDatePicker
+                                                                mode="single"
                                                                 value={editHolidayNewDate}
-                                                                onChange={(e) => {
-                                                                    setEditHolidayNewDate(e.target.value);
+                                                                minDate={yearMinDate}
+                                                                maxDate={yearMaxDate}
+                                                                academicYearStart={academicYearStart}
+                                                                lang={lang}
+                                                                compact
+                                                                onChange={(dateStr) => {
+                                                                    setEditHolidayNewDate(dateStr);
                                                                     setEditHolidayError(null);
                                                                 }}
-                                                                className="border border-[#0081D5] rounded px-2 py-1 text-xs bg-white"
                                                             />
                                                         ) : (
                                                             <div>
@@ -1578,6 +1563,7 @@ export const ReportsView: React.FC<Props> = ({
                         messageTemplate={messageTemplate}
                         onUpsertClient={onUpsertClient || (() => {})}
                         onDeleteClient={onDeleteClient || (() => {})}
+                        onBulkUpdateAppointments={onBulkUpdateAppointments}
                         onShowToast={onShowToast}
                         lang={lang}
                     />
