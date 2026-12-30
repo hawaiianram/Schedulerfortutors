@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { Appointment, ClientProfile, Language, PersonalHolidays } from '../types';
 import { CONSTANTS } from '../constants';
@@ -92,7 +92,15 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
     const [plans, setPlans] = useState<PlannedCalendarSync[] | null>(null);
     const [isSyncing, setIsSyncing] = useState(false);
     const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
+    const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null);
     const [syncSummary, setSyncSummary] = useState<{ created: number; updated: number; deleted: number } | null>(null);
+    const abortControllerRef = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+        return () => {
+            abortControllerRef.current?.abort();
+        };
+    }, []);
 
     const clientsById = useMemo(() => {
         const m = new Map<string, ClientProfile>();
@@ -123,10 +131,20 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
         return groups;
     }, [appointments, clients, clientsById, t.gcal_unassigned]);
 
-    const handleCalendarError = (err: any, fallback: string) => {
+    const handleCalendarError = (err: any, fallback: string, partialCounts?: { created: number; updated: number; deleted: number }) => {
+        const partialTotal = partialCounts
+            ? partialCounts.created + partialCounts.updated + partialCounts.deleted
+            : 0;
+        const partialNote = partialTotal > 0
+            ? (lang === 'ja'
+                ? ` (${partialTotal}件は同期済みです。少し待ってから「変更をプレビュー」を押すと、重複なしで続きから再開できます。)`
+                : ` (${partialTotal} event${partialTotal === 1 ? '' : 's'} already synced. Wait a moment and click Preview Changes to safely resume without duplicates.)`)
+            : '';
+
         if (err instanceof CalendarApiError) {
             const msg = err.message || fallback;
             const lowerMsg = msg.toLowerCase();
+            const lowerReason = (err.reason || '').toLowerCase();
             const isApiDisabled =
                 err.reason === 'SERVICE_DISABLED' ||
                 err.reason === 'accessNotConfigured' ||
@@ -151,10 +169,27 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
                 setCalError(`${t.gcal_reconnect_notice} (${msg})`);
                 return;
             }
-            setCalError(`${msg} (HTTP ${err.status})`);
+            const isRateLimit =
+                err.status === 429 ||
+                lowerReason.includes('ratelimit') ||
+                lowerReason.includes('quotaexceeded') ||
+                lowerReason.includes('usagelimit') ||
+                lowerMsg.includes('rate limit') ||
+                lowerMsg.includes('usage limits') ||
+                lowerMsg.includes('too many requests');
+            if (isRateLimit) {
+                setCalError(
+                    (lang === 'ja'
+                        ? `Google Calendar の書き込み制限に達しました。1分ほど待ってから再試行するか、クライアント単位で分割して同期してください。`
+                        : `Google Calendar temporarily paused writes due to rate limits. Please wait a minute and try again, or sync one client group at a time.`) +
+                    partialNote
+                );
+                return;
+            }
+            setCalError(`${msg} (HTTP ${err.status})${partialNote}`);
             return;
         }
-        setCalError(err?.message || fallback);
+        setCalError(`${err?.message || fallback}${partialNote}`);
     };
 
     const loadCalendars = async (accessToken: string) => {
@@ -291,22 +326,47 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
             return;
         }
 
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
         setIsSyncing(true);
         setCalError(null);
+        setRateLimitNotice(null);
         let doneSoFar = 0;
         const totals = { created: 0, updated: 0, deleted: 0 };
+        let currentPlanCounts = { created: 0, updated: 0, deleted: 0 };
 
         try {
             for (const plan of plans) {
                 const planTotal = plan.toCreate.length + plan.toUpdate.length + plan.toDelete.length;
                 if (planTotal === 0) continue;
-                const res = await executeCalendarSync(token, plan, (done, _t, calName) => {
-                    setProgress({ done: doneSoFar + done, total: totalOps, label: calName });
-                });
+                currentPlanCounts = { created: 0, updated: 0, deleted: 0 };
+                const res = await executeCalendarSync(
+                    token,
+                    plan,
+                    (done, _t, calName) => {
+                        setRateLimitNotice(null);
+                        setProgress({ done: doneSoFar + done, total: totalOps, label: calName });
+                    },
+                    {
+                        signal: controller.signal,
+                        onCounts: (c) => {
+                            currentPlanCounts = c;
+                        },
+                        onRateLimit: (waitMs, attempt) => {
+                            const secs = Math.max(1, Math.round(waitMs / 1000));
+                            setRateLimitNotice(
+                                lang === 'ja'
+                                    ? `Google側の一時的な制限のため、${secs}秒待機して再試行中… (${attempt}回目)`
+                                    : `Google rate limit hit — pausing ${secs}s before retrying (attempt ${attempt})…`
+                            );
+                        }
+                    }
+                );
                 doneSoFar += planTotal;
                 totals.created += res.created;
                 totals.updated += res.updated;
                 totals.deleted += res.deleted;
+                currentPlanCounts = { created: 0, updated: 0, deleted: 0 };
             }
             setSyncSummary(totals);
             setPlans(null);
@@ -315,10 +375,34 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
                 'success'
             );
         } catch (err: any) {
-            handleCalendarError(err, 'Google Calendar sync failed.');
+            const combined = {
+                created: totals.created + currentPlanCounts.created,
+                updated: totals.updated + currentPlanCounts.updated,
+                deleted: totals.deleted + currentPlanCounts.deleted
+            };
+            const appliedCount = combined.created + combined.updated + combined.deleted;
+            if (err?.name === 'AbortError') {
+                if (appliedCount > 0) {
+                    setSyncSummary(combined);
+                    setPlans(null);
+                    setCalError(
+                        lang === 'ja'
+                            ? `同期を中止しました (${appliedCount}件は同期済み)。「変更をプレビュー」で重複なく続きを再開できます。`
+                            : `Sync cancelled (${appliedCount} event${appliedCount === 1 ? '' : 's'} already synced). Click Preview Changes to resume safely without duplicates.`
+                    );
+                }
+            } else {
+                if (appliedCount > 0) {
+                    // Clear stale plan so retrying always re-checks Google Calendar via ysKey and avoids duplicates
+                    setPlans(null);
+                }
+                handleCalendarError(err, 'Google Calendar sync failed.', combined);
+            }
         } finally {
+            abortControllerRef.current = null;
             setIsSyncing(false);
             setProgress(null);
+            setRateLimitNotice(null);
         }
     };
 
@@ -441,6 +525,11 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
                                             style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
                                         />
                                     </div>
+                                    {rateLimitNotice && (
+                                        <div className="text-[11px] font-medium text-[#d97526] bg-[#FF9947]/10 border border-[#FF9947]/25 rounded-lg px-2.5 py-1.5">
+                                            {rateLimitNotice}
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
@@ -691,13 +780,17 @@ export const GoogleCalendarSyncModal: React.FC<Props> = ({
                     <button
                         type="button"
                         onClick={() => {
-                            if (plans && !isSyncing) setPlans(null);
-                            else onClose();
+                            if (isSyncing) {
+                                abortControllerRef.current?.abort();
+                            } else if (plans) {
+                                setPlans(null);
+                            } else {
+                                onClose();
+                            }
                         }}
-                        disabled={isSyncing}
-                        className="px-4 py-2 rounded-lg text-xs font-bold text-[#53657D] hover:bg-[#EBEFF3] disabled:opacity-50"
+                        className="px-4 py-2 rounded-lg text-xs font-bold text-[#53657D] hover:bg-[#EBEFF3]"
                     >
-                        {plans ? t.wizard_back_btn : t.cancel_btn}
+                        {isSyncing ? t.cancel_btn : plans ? t.wizard_back_btn : t.cancel_btn}
                     </button>
 
                     {token && !needsReconnect && !plans && (

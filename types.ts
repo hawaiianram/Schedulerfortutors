@@ -12,6 +12,9 @@ export interface Appointment {
     // Optional per-day frequency overrides (e.g. Wed 1st_3rd, Thu Weekly)
     dayFrequencies?: Record<number, 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly'>;
 
+    // Optional per-day start time & duration overrides (e.g. Wed 17:05, Sat 11:00)
+    dayTimes?: Record<number, DayTimeOverride>;
+
     // Optional custom weeks of the month (sorted unique subset of 1..5, e.g. [1,2,3] or [1,4])
     weeksOfMonth?: number[];
 
@@ -31,6 +34,12 @@ export interface Appointment {
     isSubstitute?: boolean;
     clientId?: string;
     programId?: string;
+}
+
+export interface DayTimeOverride {
+    startHour: number;
+    startMinute: number;
+    durationMinutes?: number;
 }
 
 export interface DayLayoutItem {
@@ -132,11 +141,13 @@ export interface AutoScheduleParams {
         startHour: number;
         startMinute: number;
         durationMinutes: number;
+        dayTimes?: Record<number, DayTimeOverride>;
         clientId?: string;
     }>;
     daysOfWeek: number[];
     frequency: 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly';
     dayFrequencies?: Record<number, 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly'>;
+    dayTimes?: Record<number, DayTimeOverride>;
     weeksOfMonth?: number[];
     startHour: number;
     startMinute: number;

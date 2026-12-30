@@ -59,15 +59,89 @@ export class CalendarApiError extends Error {
 const APP_TAG = 'yearly-scheduler';
 const DEFAULT_TZ = 'Asia/Tokyo';
 
-const sleep = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+const sleep = (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+            reject(new DOMException('Sync cancelled.', 'AbortError'));
+            return;
+        }
+        const timer = window.setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+        }, ms);
+        const onAbort = () => {
+            window.clearTimeout(timer);
+            reject(new DOMException('Sync cancelled.', 'AbortError'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+    });
+
+interface CalendarFetchOptions {
+    retries?: number;
+    signal?: AbortSignal;
+    onRateLimit?: (waitMs: number, attempt: number) => void;
+    allowNotFound?: boolean;
+}
+
+const parseCalendarErrorResponse = async (
+    res: Response
+): Promise<{ msg: string; reason?: string; isRateLimit: boolean; isDailyLimit: boolean }> => {
+    let msg = `Google Calendar request failed (${res.status}).`;
+    const allReasons: string[] = [];
+    try {
+        const errBody = await res.json();
+        if (errBody?.error?.message) msg = errBody.error.message;
+        const errList = Array.isArray(errBody?.error?.errors) ? errBody.error.errors : [];
+        errList.forEach((e: any) => {
+            if (e?.reason) allReasons.push(String(e.reason));
+        });
+        const details = Array.isArray(errBody?.error?.details) ? errBody.error.details : [];
+        details.forEach((d: any) => {
+            if (d?.reason) allReasons.push(String(d.reason));
+        });
+        if (errBody?.error?.status) allReasons.push(String(errBody.error.status));
+    } catch {
+        // Keep default message
+    }
+
+    const reason = allReasons[0];
+    const lowerMsg = msg.toLowerCase();
+    const lowerReasons = allReasons.map(r => r.toLowerCase());
+    const isDailyLimit =
+        lowerReasons.some(r => r.includes('daily')) ||
+        lowerMsg.includes('per day') ||
+        lowerMsg.includes('daily limit');
+    const isRateLimit =
+        !isDailyLimit &&
+        (res.status === 429 ||
+            lowerReasons.some(
+                r =>
+                    r === 'ratelimitexceeded' ||
+                    r === 'userratelimitexceeded' ||
+                    r === 'quotaexceeded' ||
+                    r === 'rate_limit_exceeded'
+            ) ||
+            lowerMsg.includes('rate limit') ||
+            lowerMsg.includes('too many requests') ||
+            lowerMsg.includes('queries per minute') ||
+            lowerMsg.includes('requests per minute'));
+
+    return { msg, reason, isRateLimit, isDailyLimit };
+};
 
 const calendarFetch = async (
     url: string,
     accessToken: string,
     init: RequestInit = {},
-    retries = 3
+    options: CalendarFetchOptions = {}
 ): Promise<any> => {
+    const retries = options.retries ?? 6;
+    const { signal, onRateLimit, allowNotFound } = options;
+
     for (let attempt = 0; attempt <= retries; attempt++) {
+        if (signal?.aborted) {
+            throw new DOMException('Sync cancelled.', 'AbortError');
+        }
         const headers: Record<string, string> = {
             Authorization: `Bearer ${accessToken}`,
             ...(init.headers as Record<string, string> || {})
@@ -77,29 +151,33 @@ const calendarFetch = async (
         }
         const res = await fetch(url, {
             ...init,
-            headers
+            headers,
+            signal
         });
 
         if (res.status === 204) return null;
-
-        if ((res.status === 429 || res.status === 503) && attempt < retries) {
-            await sleep(450 * Math.pow(2, attempt));
-            continue;
-        }
+        if (allowNotFound && (res.status === 404 || res.status === 410)) return null;
 
         if (!res.ok) {
-            let msg = `Google Calendar request failed (${res.status}).`;
-            let reason: string | undefined;
-            try {
-                const errBody = await res.json();
-                if (errBody?.error?.message) msg = errBody.error.message;
-                reason =
-                    errBody?.error?.details?.[0]?.reason ||
-                    errBody?.error?.errors?.[0]?.reason ||
-                    errBody?.error?.status;
-            } catch {
-                // Keep default message
+            const { msg, reason, isRateLimit } = await parseCalendarErrorResponse(res);
+            const isTransientServer = res.status === 500 || res.status === 502 || res.status === 503 || res.status === 504;
+
+            if ((isRateLimit || isTransientServer) && attempt < retries) {
+                const retryAfterRaw = res.headers.get('Retry-After');
+                const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : NaN;
+                const jitter = Math.floor(Math.random() * 600);
+                const expDelay = Math.min(32000, 1200 * Math.pow(2, attempt)) + jitter;
+                const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+                    ? Math.min(60000, retryAfterSec * 1000) + jitter
+                    : expDelay;
+
+                if (isRateLimit) {
+                    onRateLimit?.(waitMs, attempt + 1);
+                }
+                await sleep(waitMs, signal);
+                continue;
             }
+
             throw new CalendarApiError(msg, res.status, reason);
         }
 
@@ -201,9 +279,10 @@ const buildEventPayload = (
     }
     const description = descLines.join('\n');
     const location = (appt.location || client?.defaultLocation || '').trim() || undefined;
-    const duration = Math.max(5, appt.durationMinutes || 45);
-    const startDT = buildLocalDateTimeIso(dateStr, appt.startHour, appt.startMinute, 0);
-    const endDT = buildLocalDateTimeIso(dateStr, appt.startHour, appt.startMinute, duration);
+    const eff = Logic.getEffectiveTime(appt, Logic.parseLocalDate(dateStr).getDay());
+    const duration = Math.max(5, eff.durationMinutes || 45);
+    const startDT = buildLocalDateTimeIso(dateStr, eff.startHour, eff.startMinute, 0);
+    const endDT = buildLocalDateTimeIso(dateStr, eff.startHour, eff.startMinute, duration);
     const key = `${academicYearStart}:${appt.id}:${dateStr}`;
     const hash = simpleHash(JSON.stringify({ summary, location: location || '', description, startDT, endDT, tz }));
 
@@ -338,10 +417,17 @@ export const planCalendarSync = async (
     };
 };
 
+export interface ExecuteCalendarSyncOptions {
+    signal?: AbortSignal;
+    onRateLimit?: (waitMs: number, attempt: number, calendarName: string) => void;
+    onCounts?: (counts: { created: number; updated: number; deleted: number }) => void;
+}
+
 export const executeCalendarSync = async (
     accessToken: string,
     plan: PlannedCalendarSync,
-    onProgress?: (done: number, total: number, calendarName: string) => void
+    onProgress?: (done: number, total: number, calendarName: string) => void,
+    options: ExecuteCalendarSyncOptions = {}
 ): Promise<{ created: number; updated: number; deleted: number }> => {
     const encodedCal = encodeURIComponent(plan.calendarId);
     const base = `https://www.googleapis.com/calendar/v3/calendars/${encodedCal}/events`;
@@ -351,39 +437,66 @@ export const executeCalendarSync = async (
     let updated = 0;
     let deleted = 0;
 
-    const runWithConcurrency = async <T,>(items: T[], concurrency: number, fn: (item: T) => Promise<void>) => {
-        let index = 0;
-        const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-            while (index < items.length) {
-                const current = index++;
-                await fn(items[current]);
-                done++;
-                onProgress?.(done, total, plan.calendarName);
-            }
-        });
-        await Promise.all(workers);
+    // Adaptive pacing to avoid Google Calendar per-user / per-calendar write burst limits (HTTP 403 rateLimitExceeded)
+    const BASE_INTERVAL_MS = 260;
+    let minIntervalMs = BASE_INTERVAL_MS;
+    let consecutiveOk = 0;
+    let lastRequestAt = 0;
+
+    const handleRateLimit = (waitMs: number, attempt: number) => {
+        consecutiveOk = 0;
+        minIntervalMs = Math.min(1500, Math.round(minIntervalMs * 1.6));
+        options.onRateLimit?.(waitMs, attempt, plan.calendarName);
     };
 
-    await runWithConcurrency(plan.toCreate, 4, async (payload) => {
+    const runPaced = async <T,>(items: T[], fn: (item: T) => Promise<void>) => {
+        for (let i = 0; i < items.length; i++) {
+            if (options.signal?.aborted) {
+                throw new DOMException('Sync cancelled.', 'AbortError');
+            }
+            const elapsed = Date.now() - lastRequestAt;
+            if (lastRequestAt > 0 && elapsed < minIntervalMs) {
+                await sleep(minIntervalMs - elapsed, options.signal);
+            }
+            lastRequestAt = Date.now();
+            await fn(items[i]);
+            consecutiveOk++;
+            if (consecutiveOk >= 15 && minIntervalMs > BASE_INTERVAL_MS) {
+                consecutiveOk = 0;
+                minIntervalMs = Math.max(BASE_INTERVAL_MS, Math.round(minIntervalMs * 0.85));
+            }
+            done++;
+            onProgress?.(done, total, plan.calendarName);
+            options.onCounts?.({ created, updated, deleted });
+        }
+    };
+
+    const fetchOpts: CalendarFetchOptions = {
+        retries: 6,
+        signal: options.signal,
+        onRateLimit: handleRateLimit
+    };
+
+    await runPaced(plan.toCreate, async (payload) => {
         await calendarFetch(base, accessToken, {
             method: 'POST',
             body: JSON.stringify(payload)
-        });
+        }, fetchOpts);
         created++;
     });
 
-    await runWithConcurrency(plan.toUpdate, 4, async ({ eventId, payload }) => {
+    await runPaced(plan.toUpdate, async ({ eventId, payload }) => {
         await calendarFetch(`${base}/${encodeURIComponent(eventId)}`, accessToken, {
             method: 'PATCH',
             body: JSON.stringify(payload)
-        });
+        }, fetchOpts);
         updated++;
     });
 
-    await runWithConcurrency(plan.toDelete, 4, async ({ eventId }) => {
+    await runPaced(plan.toDelete, async ({ eventId }) => {
         await calendarFetch(`${base}/${encodeURIComponent(eventId)}`, accessToken, {
             method: 'DELETE'
-        });
+        }, { ...fetchOpts, allowNotFound: true });
         deleted++;
     });
 

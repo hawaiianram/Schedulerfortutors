@@ -428,7 +428,7 @@ export const YearlyView: React.FC<Props> = ({
                 clientName: clientObj?.name || '',
                 clientType: clientObj?.type,
                 tags: appt.tags || [],
-                scheduleLabel: `${dayLabels} ${Logic.formatTime(appt.startHour, appt.startMinute)}`,
+                scheduleLabel: `${dayLabels} ${Logic.formatScheduleTimeSummary(appt, lang)}`,
                 scheduled,
                 target: appt.targetLessons,
                 met: scheduled >= appt.targetLessons,
@@ -448,14 +448,21 @@ export const YearlyView: React.FC<Props> = ({
 
         const checkConflictInList = (list: Appointment[]) => {
             if (list.length <= 1) return false;
-            const sorted = [...list].sort((a, b) => (a.startHour * 60 + a.startMinute) - (b.startHour * 60 + b.startMinute));
+            const dow = Logic.parseLocalDate(dateStr).getDay();
+            const sorted = [...list].sort((a, b) => {
+                const ta = Logic.getEffectiveTime(a, dow);
+                const tb = Logic.getEffectiveTime(b, dow);
+                return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
+            });
             for (let i = 0; i < sorted.length - 1; i++) {
                 const isSubA = sorted[i].isSubstitute || (sorted[i].substituteDates && sorted[i].substituteDates.includes(dateStr));
                 const isSubB = sorted[i + 1].isSubstitute || (sorted[i + 1].substituteDates && sorted[i + 1].substituteDates.includes(dateStr));
                 if (isSubA || isSubB) continue;
 
-                const endA = sorted[i].startHour * 60 + sorted[i].startMinute + sorted[i].durationMinutes;
-                const startB = sorted[i + 1].startHour * 60 + sorted[i + 1].startMinute;
+                const ta = Logic.getEffectiveTime(sorted[i], dow);
+                const tb = Logic.getEffectiveTime(sorted[i + 1], dow);
+                const endA = ta.startHour * 60 + ta.startMinute + ta.durationMinutes;
+                const startB = tb.startHour * 60 + tb.startMinute;
                 if (startB < endA) return true;
             }
             return false;
@@ -1229,12 +1236,15 @@ export const YearlyView: React.FC<Props> = ({
                                             return otherScheduled && !otherSub;
                                         });
 
-                                        const myStart = appt.startHour * 60 + appt.startMinute;
-                                        const myEnd = myStart + appt.durationMinutes;
+                                        const selectedDow = selectedDateObj.getDay();
+                                        const myEff = Logic.getEffectiveTime(appt, selectedDow);
+                                        const myStart = myEff.startHour * 60 + myEff.startMinute;
+                                        const myEnd = myStart + myEff.durationMinutes;
 
                                         const isClashing = isScheduled && !isSub && activeOthers.some(other => {
-                                            const otherStart = other.startHour * 60 + other.startMinute;
-                                            const otherEnd = otherStart + other.durationMinutes;
+                                            const oEff = Logic.getEffectiveTime(other, selectedDow);
+                                            const otherStart = oEff.startHour * 60 + oEff.startMinute;
+                                            const otherEnd = otherStart + oEff.durationMinutes;
                                             return myStart < otherEnd && myEnd > otherStart;
                                         });
 
@@ -1251,7 +1261,7 @@ export const YearlyView: React.FC<Props> = ({
                                                         <div>
                                                             <div className={`font-bold text-sm truncate ${!isScheduled ? 'text-[#C9D3DF] line-through' : 'text-[#374355]'}`}>{appt.title}</div>
                                                             <div className="text-xs text-[#8393A7] flex items-center gap-2">
-                                                                {Logic.formatTime(appt.startHour, appt.startMinute)}
+                                                                {Logic.formatTime(myEff.startHour, myEff.startMinute)}
                                                                 {isSub && (
                                                                     <span className="text-[#53657D] font-bold bg-[#EBEFF3] px-1 rounded">
                                                                         {appt.substituteTeachers?.[selectedDate] ? `${t.sub_with_name} ${appt.substituteTeachers[selectedDate]}` : t.sub}

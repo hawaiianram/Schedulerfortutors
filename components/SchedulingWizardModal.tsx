@@ -67,6 +67,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             daysOfWeek: source?.daysOfWeek?.length ? [...source.daysOfWeek] : [1],
             frequency: source?.frequency || 'Weekly',
             ...(source?.dayFrequencies ? { dayFrequencies: { ...source.dayFrequencies } } : {}),
+            ...(source?.dayTimes ? { dayTimes: Logic.sanitizeDayTimes(source.dayTimes) } : {}),
             ...(source?.weeksOfMonth && source.weeksOfMonth.length > 0 ? { weeksOfMonth: [...source.weeksOfMonth] } : {}),
             startHour: source?.startHour ?? 16,
             startMinute: source?.startMinute ?? 0,
@@ -233,6 +234,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                 startHour: a.startHour,
                 startMinute: a.startMinute,
                 durationMinutes: a.durationMinutes,
+                dayTimes: a.dayTimes,
                 clientId: a.clientId
             }))
         };
@@ -340,6 +342,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             location: params.location.trim(),
             frequency: params.frequency,
             ...(params.dayFrequencies ? { dayFrequencies: { ...params.dayFrequencies } } : { dayFrequencies: undefined }),
+            ...(params.dayTimes ? { dayTimes: Logic.sanitizeDayTimes(params.dayTimes) } : { dayTimes: undefined }),
             ...(params.weeksOfMonth && params.weeksOfMonth.length > 0 ? { weeksOfMonth: [...params.weeksOfMonth] } : { weeksOfMonth: undefined }),
             targetLessons: Math.max(0, params.targetLessons),
             completedLessons: existingAppt?.completedLessons ?? 0,
@@ -710,6 +713,79 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                             className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
                                         />
                                     </div>
+                                    {params.daysOfWeek.length > 1 && (
+                                        <div className="sm:col-span-2 bg-[#0081D5]/5 border border-[#0081D5]/20 rounded-lg p-3 space-y-2">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs font-bold text-[#53657D] uppercase tracking-wide">{t.per_day_time}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setParams(prev => {
+                                                            if (prev.dayTimes && Object.keys(prev.dayTimes).length > 0) {
+                                                                return { ...prev, dayTimes: undefined };
+                                                            }
+                                                            const seeded: Record<number, { startHour: number; startMinute: number; durationMinutes?: number }> = {};
+                                                            prev.daysOfWeek.forEach(d => {
+                                                                seeded[d] = { startHour: prev.startHour, startMinute: prev.startMinute, durationMinutes: prev.durationMinutes };
+                                                            });
+                                                            return { ...prev, dayTimes: seeded };
+                                                        });
+                                                    }}
+                                                    className="text-xs font-bold text-[#0081D5] hover:underline"
+                                                >
+                                                    {params.dayTimes && Object.keys(params.dayTimes).length > 0 ? t.same_time_all_days : t.customize}
+                                                </button>
+                                            </div>
+                                            {params.dayTimes && Object.keys(params.dayTimes).length > 0 && (
+                                                <div className="space-y-1.5">
+                                                    {[...params.daysOfWeek].sort((a, b) => a - b).map(d => {
+                                                        const eff = Logic.getEffectiveTime(params, d);
+                                                        return (
+                                                            <div key={d} className="flex items-center gap-2">
+                                                                <span className="text-xs font-bold text-[#374355] w-10">
+                                                                    {lang === 'ja' ? CONSTANTS.DAYS_JP[d] : CONSTANTS.DAYS[d]}
+                                                                </span>
+                                                                <input
+                                                                    type="time"
+                                                                    value={`${String(eff.startHour).padStart(2, '0')}:${String(eff.startMinute).padStart(2, '0')}`}
+                                                                    onChange={e => {
+                                                                        const [h, m] = e.target.value.split(':').map(Number);
+                                                                        if (isNaN(h) || isNaN(m)) return;
+                                                                        setParams(prev => ({
+                                                                            ...prev,
+                                                                            dayTimes: {
+                                                                                ...(prev.dayTimes || {}),
+                                                                                [d]: { startHour: h, startMinute: m, durationMinutes: eff.durationMinutes }
+                                                                            }
+                                                                        }));
+                                                                    }}
+                                                                    className="text-xs border border-[#ADB9C9] rounded px-2 py-1 flex-1 bg-white text-[#374355]"
+                                                                />
+                                                                <input
+                                                                    type="number"
+                                                                    step={5}
+                                                                    min={5}
+                                                                    value={eff.durationMinutes}
+                                                                    onChange={e => {
+                                                                        const dur = Math.max(5, parseInt(e.target.value, 10) || params.durationMinutes);
+                                                                        setParams(prev => ({
+                                                                            ...prev,
+                                                                            dayTimes: {
+                                                                                ...(prev.dayTimes || {}),
+                                                                                [d]: { startHour: eff.startHour, startMinute: eff.startMinute, durationMinutes: dur }
+                                                                            }
+                                                                        }));
+                                                                    }}
+                                                                    className="text-xs border border-[#ADB9C9] rounded px-2 py-1 w-16 bg-white text-[#374355] text-right"
+                                                                />
+                                                                <span className="text-[11px] text-[#8393A7]">m</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
@@ -943,7 +1019,10 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                                     <span className="text-[#53657D] truncate">
                                                         {t.overlaps_with}{' '}
                                                         <strong className="text-[#374355]">
-                                                            {c.conflicts.map(o => `${o.title || t.new_lesson} (${Logic.formatTime(o.startHour, o.startMinute)})`).join(', ')}
+                                                            {c.conflicts.map(o => {
+                                                                const oEff = Logic.getEffectiveTime(o, Logic.parseLocalDate(c.dateStr).getDay());
+                                                                return `${o.title || t.new_lesson} (${Logic.formatTime(oEff.startHour, oEff.startMinute)})`;
+                                                            }).join(', ')}
                                                         </strong>
                                                     </span>
                                                 </div>

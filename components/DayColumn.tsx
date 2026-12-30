@@ -34,17 +34,21 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
     const t = CONSTANTS.TRANSLATIONS[lang];
 
     const sortedAppointments = useMemo(() => {
-        return [...appointments].sort((a, b) =>
-            (a.startHour * 60 + a.startMinute) - (b.startHour * 60 + b.startMinute)
-        );
-    }, [appointments]);
+        return [...appointments].sort((a, b) => {
+            const ta = Logic.getEffectiveTime(a, dayIndex);
+            const tb = Logic.getEffectiveTime(b, dayIndex);
+            return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
+        });
+    }, [appointments, dayIndex]);
 
-    const visibleAppointments = sortedAppointments.filter(
-        a => a.startHour >= CONSTANTS.START_HOUR && a.startHour < CONSTANTS.END_HOUR
-    );
-    const offGridAppointments = sortedAppointments.filter(
-        a => a.startHour < CONSTANTS.START_HOUR || a.startHour >= CONSTANTS.END_HOUR
-    );
+    const visibleAppointments = sortedAppointments.filter(a => {
+        const eff = Logic.getEffectiveTime(a, dayIndex);
+        return eff.startHour >= CONSTANTS.START_HOUR && eff.startHour < CONSTANTS.END_HOUR;
+    });
+    const offGridAppointments = sortedAppointments.filter(a => {
+        const eff = Logic.getEffectiveTime(a, dayIndex);
+        return eff.startHour < CONSTANTS.START_HOUR || eff.startHour >= CONSTANTS.END_HOUR;
+    });
 
     const isCompactSunday = dayIndex === 0 && appointments.length === 0;
     const shortHeaderLabel = isCompactSunday
@@ -110,9 +114,10 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
 
                 {/* Appointments */}
                 {visibleAppointments.map((appt) => {
-                    const minutesFromStart = (appt.startHour - CONSTANTS.START_HOUR) * 60 + appt.startMinute;
+                    const effTime = Logic.getEffectiveTime(appt, dayIndex);
+                    const minutesFromStart = (effTime.startHour - CONSTANTS.START_HOUR) * 60 + effTime.startMinute;
                     const top = (minutesFromStart / 60) * CONSTANTS.PIXELS_PER_HOUR;
-                    const height = Math.max(24, (appt.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
+                    const height = Math.max(24, (effTime.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
 
                     const colorStyles = Logic.getApptColor(appt);
 
@@ -155,7 +160,7 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                             {/* Top Line: Title & Time */}
                             <div className="flex justify-between items-start leading-none mb-0.5 gap-1">
                                 <div className="font-bold truncate text-[11px]">{appt.title || t.new_lesson}</div>
-                                <div className="opacity-75 text-[9px] whitespace-nowrap">{Logic.formatTime(appt.startHour, appt.startMinute)}</div>
+                                <div className="opacity-75 text-[9px] whitespace-nowrap">{Logic.formatTime(effTime.startHour, effTime.startMinute)}</div>
                             </div>
 
                             {(freqBadge || appt.isSubstitute) && (

@@ -43,6 +43,7 @@ export const AppointmentModal: React.FC<Props> = ({
     const [newTag, setNewTag] = useState('');
     const [copySuccess, setCopySuccess] = useState(false);
     const [showAdvancedFreq, setShowAdvancedFreq] = useState(!!appt.dayFrequencies && Object.keys(appt.dayFrequencies).length > 0);
+    const [showAdvancedTime, setShowAdvancedTime] = useState(!!appt.dayTimes && Object.keys(appt.dayTimes).length > 0);
     const [privacyMode, setPrivacyMode] = useState(false);
     const [exportNotice, setExportNotice] = useState<string | null>(null);
 
@@ -317,6 +318,84 @@ export const AppointmentModal: React.FC<Props> = ({
                             />
                         </div>
                     </div>
+
+                    {/* Per-Day Time Override (for multi-day classes like Wed 17:05 / Sat 11:00) */}
+                    {formData.daysOfWeek.length > 1 && (
+                        <div className="bg-[#0081D5]/5 p-3 rounded-lg border border-[#0081D5]/20">
+                            <div className="flex justify-between items-center">
+                                <span className="font-bold text-[#53657D] text-xs uppercase tracking-wide">{t.per_day_time}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (showAdvancedTime) {
+                                            setFormData(prev => ({ ...prev, dayTimes: undefined }));
+                                            setShowAdvancedTime(false);
+                                        } else {
+                                            const seeded: Record<number, { startHour: number; startMinute: number; durationMinutes?: number }> = {};
+                                            formData.daysOfWeek.forEach(d => {
+                                                const eff = Logic.getEffectiveTime(formData, d);
+                                                seeded[d] = { startHour: eff.startHour, startMinute: eff.startMinute, durationMinutes: eff.durationMinutes };
+                                            });
+                                            setFormData(prev => ({ ...prev, dayTimes: seeded }));
+                                            setShowAdvancedTime(true);
+                                        }
+                                    }}
+                                    className="text-[#0081D5] text-xs font-bold hover:underline"
+                                >
+                                    {showAdvancedTime ? t.same_time_all_days : t.customize}
+                                </button>
+                            </div>
+                            {showAdvancedTime && (
+                                <div className="mt-2.5 space-y-2">
+                                    {[...formData.daysOfWeek].sort((a, b) => a - b).map(d => {
+                                        const eff = Logic.getEffectiveTime(formData, d);
+                                        return (
+                                            <div key={d} className="flex items-center gap-2">
+                                                <span className="text-xs font-bold text-[#374355] w-10">
+                                                    {lang === 'ja' ? CONSTANTS.DAYS_JP[d] : CONSTANTS.DAYS[d]}
+                                                </span>
+                                                <input
+                                                    type="time"
+                                                    value={`${String(eff.startHour).padStart(2, '0')}:${String(eff.startMinute).padStart(2, '0')}`}
+                                                    onChange={e => {
+                                                        const [h, m] = e.target.value.split(':').map(Number);
+                                                        if (isNaN(h) || isNaN(m)) return;
+                                                        setFormData(prev => ({
+                                                            ...prev,
+                                                            dayTimes: {
+                                                                ...(prev.dayTimes || {}),
+                                                                [d]: { startHour: h, startMinute: m, durationMinutes: eff.durationMinutes }
+                                                            }
+                                                        }));
+                                                    }}
+                                                    className="text-xs border border-[#ADB9C9] rounded px-2 py-1.5 flex-1 bg-white text-[#374355]"
+                                                />
+                                                <input
+                                                    type="number"
+                                                    step={5}
+                                                    min={5}
+                                                    value={eff.durationMinutes}
+                                                    onChange={e => {
+                                                        const dur = Math.max(5, parseInt(e.target.value, 10) || formData.durationMinutes);
+                                                        setFormData(prev => ({
+                                                            ...prev,
+                                                            dayTimes: {
+                                                                ...(prev.dayTimes || {}),
+                                                                [d]: { startHour: eff.startHour, startMinute: eff.startMinute, durationMinutes: dur }
+                                                            }
+                                                        }));
+                                                    }}
+                                                    className="text-xs border border-[#ADB9C9] rounded px-2 py-1.5 w-16 bg-white text-[#374355] text-right"
+                                                    title={t.duration}
+                                                />
+                                                <span className="text-[11px] text-[#8393A7]">m</span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     {/* Roster & Materials */}
                     <div className="grid grid-cols-2 gap-4">

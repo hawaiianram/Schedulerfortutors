@@ -437,7 +437,7 @@ export const ReportsView: React.FC<Props> = ({
             (d.tags || []).join('; '),
             (d.daysOfWeek || []).map(day => CONSTANTS.DAYS[day]).join('/'),
             d.frequency,
-            Logic.formatTime(d.startHour, d.startMinute),
+            Logic.formatScheduleTimeSummary(d, lang),
             d.durationMinutes,
             d.studentCount,
             d.targetLessons,
@@ -829,7 +829,7 @@ export const ReportsView: React.FC<Props> = ({
                                                             <td className="px-5 py-3.5">
                                                                 <div className="flex flex-col">
                                                                     <span className="text-xs font-bold text-[#53657D]">{dayLabels} • {row.frequency}</span>
-                                                                    <span className="text-xs text-[#8393A7]">{Logic.formatTime(row.startHour, row.startMinute)} ({row.durationMinutes}m)</span>
+                                                                    <span className="text-xs text-[#8393A7]">{Logic.formatScheduleTimeSummary(row, lang)} ({row.durationMinutes}m)</span>
                                                                 </div>
                                                             </td>
                                                             <td className="px-4 py-3.5 text-center">

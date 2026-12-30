@@ -189,7 +189,7 @@ export const RolloverModal: React.FC<RolloverModalProps> = ({
                                         <div className="flex-1 min-w-0">
                                             <div className="text-sm font-bold text-[#374355] truncate">{appt.title || t.new_lesson}</div>
                                             <div className="text-xs text-[#8393A7] truncate">
-                                                {days} • {Logic.formatTime(appt.startHour, appt.startMinute)} ({appt.durationMinutes}m)
+                                                {days} • {Logic.formatScheduleTimeSummary(appt, lang)} ({appt.durationMinutes}m)
                                                 {appt.location ? ` • ${appt.location}` : ''}
                                             </div>
                                         </div>

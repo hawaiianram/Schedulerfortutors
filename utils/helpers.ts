@@ -1,6 +1,7 @@
 import { CONSTANTS } from '../constants';
 import {
     Appointment,
+    DayTimeOverride,
     DayLayoutMap,
     PersonalHolidays,
     AnnualDate,
@@ -218,6 +219,12 @@ export const Logic = {
             ? raw.daysOfWeek
             : [typeof raw.dayOfWeek === 'number' ? raw.dayOfWeek : 0],
         ...(raw.dayFrequencies ? { dayFrequencies: raw.dayFrequencies } : {}),
+        ...(raw.dayTimes && typeof raw.dayTimes === 'object'
+            ? (() => {
+                const cleaned = Logic.sanitizeDayTimes(raw.dayTimes);
+                return cleaned ? { dayTimes: cleaned } : {};
+            })()
+            : {}),
         ...(Array.isArray(raw.weeksOfMonth)
             ? (() => {
                 const nums: number[] = raw.weeksOfMonth
@@ -263,6 +270,7 @@ export const Logic = {
         location: appt.location,
         frequency: appt.frequency,
         ...(appt.dayFrequencies ? { dayFrequencies: { ...appt.dayFrequencies } } : {}),
+        ...(appt.dayTimes ? { dayTimes: Logic.sanitizeDayTimes(appt.dayTimes) } : {}),
         ...(appt.weeksOfMonth && appt.weeksOfMonth.length > 0 ? { weeksOfMonth: [...appt.weeksOfMonth] } : {}),
         targetLessons: appt.targetLessons,
         completedLessons: 0,
@@ -420,6 +428,73 @@ export const Logic = {
         const cleaned = Logic.sanitizeWeeksOfMonth(source.weeksOfMonth);
         if (cleaned) return cleaned;
         return Logic.weeksFromFrequency(source.frequency || 'Weekly');
+    },
+
+    sanitizeDayTimes: (raw: any): Record<number, DayTimeOverride> | undefined => {
+        if (!raw || typeof raw !== 'object') return undefined;
+        const result: Record<number, DayTimeOverride> = {};
+        Object.entries(raw).forEach(([k, v]: [string, any]) => {
+            const d = Number(k);
+            if (!Number.isInteger(d) || d < 0 || d > 6 || !v || typeof v !== 'object') return;
+            const h = Number(v.startHour);
+            const m = Number(v.startMinute);
+            if (!Number.isInteger(h) || h < 0 || h > 23 || !Number.isInteger(m) || m < 0 || m > 59) return;
+            const dur = v.durationMinutes !== undefined ? Number(v.durationMinutes) : undefined;
+            result[d] = {
+                startHour: h,
+                startMinute: m,
+                ...(dur !== undefined && Number.isFinite(dur) && dur >= 5 ? { durationMinutes: Math.floor(dur) } : {})
+            };
+        });
+        return Object.keys(result).length > 0 ? result : undefined;
+    },
+
+    getEffectiveTime: (
+        appt: { startHour: number; startMinute: number; durationMinutes: number; dayTimes?: Record<number, DayTimeOverride> },
+        dayOfWeek?: number
+    ): { startHour: number; startMinute: number; durationMinutes: number } => {
+        if (dayOfWeek !== undefined && appt.dayTimes && appt.dayTimes[dayOfWeek]) {
+            const ov = appt.dayTimes[dayOfWeek];
+            return {
+                startHour: ov.startHour,
+                startMinute: ov.startMinute,
+                durationMinutes: ov.durationMinutes && ov.durationMinutes >= 5 ? ov.durationMinutes : appt.durationMinutes
+            };
+        }
+        return {
+            startHour: appt.startHour,
+            startMinute: appt.startMinute,
+            durationMinutes: appt.durationMinutes
+        };
+    },
+
+    hasCustomDayTimes: (
+        appt: { daysOfWeek?: number[]; startHour: number; startMinute: number; durationMinutes: number; dayTimes?: Record<number, DayTimeOverride> }
+    ): boolean => {
+        if (!appt.dayTimes || !appt.daysOfWeek || appt.daysOfWeek.length < 2) return false;
+        const base = `${appt.startHour}:${appt.startMinute}:${appt.durationMinutes}`;
+        const sigs = new Set(appt.daysOfWeek.map(d => {
+            const t = Logic.getEffectiveTime(appt, d);
+            return `${t.startHour}:${t.startMinute}:${t.durationMinutes}`;
+        }));
+        return sigs.size > 1 || (sigs.size === 1 && !sigs.has(base));
+    },
+
+    formatScheduleTimeSummary: (
+        appt: { daysOfWeek?: number[]; startHour: number; startMinute: number; durationMinutes: number; dayTimes?: Record<number, DayTimeOverride> },
+        lang: Language
+    ): string => {
+        const dayNames = lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS;
+        if (Logic.hasCustomDayTimes(appt) && appt.daysOfWeek) {
+            return [...appt.daysOfWeek]
+                .sort((a, b) => a - b)
+                .map(d => {
+                    const eff = Logic.getEffectiveTime(appt, d);
+                    return `${dayNames[d]} ${Logic.formatTime(eff.startHour, eff.startMinute)}`;
+                })
+                .join(' / ');
+        }
+        return Logic.formatTime(appt.startHour, appt.startMinute);
     },
 
     formatWeeksBadge: (weeks: number[], lang: Language): { label: string; cls: string } | null => {
@@ -698,17 +773,23 @@ export const Logic = {
                 if (!dateMap.has(dateKey)) {
                     dateMap.set(dateKey, { date: l.date, items: [] });
                 }
+                const eff = Logic.getEffectiveTime(appt, l.date.getDay());
                 dateMap.get(dateKey)!.items.push({
                     appt,
                     lessonNum: l.lessonNum,
                     isSub: l.isSub,
-                    timeStr: Logic.formatTime(appt.startHour, appt.startMinute)
+                    timeStr: Logic.formatTime(eff.startHour, eff.startMinute)
                 });
             });
         });
 
         dateMap.forEach(entry => {
-            entry.items.sort((a, b) => (a.appt.startHour * 60 + a.appt.startMinute) - (b.appt.startHour * 60 + b.appt.startMinute));
+            const dow = entry.date.getDay();
+            entry.items.sort((a, b) => {
+                const ta = Logic.getEffectiveTime(a.appt, dow);
+                const tb = Logic.getEffectiveTime(b.appt, dow);
+                return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
+            });
         });
 
         return Array.from(dateMap.values()).sort((a, b) => a.date.getTime() - b.date.getTime());
@@ -724,19 +805,26 @@ export const Logic = {
         return days;
     },
 
-    calculateLayout: (dayAppts: Appointment[]): DayLayoutMap => {
-        const sorted = [...dayAppts].sort((a, b) => (a.startHour * 60 + a.startMinute) - (b.startHour * 60 + b.startMinute) || (b.durationMinutes - a.durationMinutes));
+    calculateLayout: (dayAppts: Appointment[], dayIndex?: number): DayLayoutMap => {
+        const getSlot = (a: Appointment) => Logic.getEffectiveTime(a, dayIndex);
+        const sorted = [...dayAppts].sort((a, b) => {
+            const ta = getSlot(a);
+            const tb = getSlot(b);
+            return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute) || (tb.durationMinutes - ta.durationMinutes);
+        });
         const layout = new Map();
         const clusters: Appointment[][] = [];
 
         sorted.forEach(appt => {
-            const apptStart = appt.startHour * 60 + appt.startMinute;
-            const apptEnd = apptStart + appt.durationMinutes;
+            const tAppt = getSlot(appt);
+            const apptStart = tAppt.startHour * 60 + tAppt.startMinute;
+            const apptEnd = apptStart + tAppt.durationMinutes;
 
             const overlappingClusters = clusters.filter(cluster =>
                 cluster.some(cAppt => {
-                    const cStart = cAppt.startHour * 60 + cAppt.startMinute;
-                    const cEnd = cStart + cAppt.durationMinutes;
+                    const tc = getSlot(cAppt);
+                    const cStart = tc.startHour * 60 + tc.startMinute;
+                    const cEnd = cStart + tc.durationMinutes;
                     return apptStart < cEnd && apptEnd > cStart;
                 })
             );
@@ -756,14 +844,16 @@ export const Logic = {
         clusters.forEach(cluster => {
             const cols: Appointment[][] = [];
             cluster.forEach(appt => {
-                const start = appt.startHour * 60 + appt.startMinute;
-                const end = start + appt.durationMinutes;
+                const tAppt = getSlot(appt);
+                const start = tAppt.startHour * 60 + tAppt.startMinute;
+                const end = start + tAppt.durationMinutes;
                 let placed = false;
 
                 for (let i = 0; i < cols.length; i++) {
                     const hasOverlap = cols[i].some(e => {
-                        const eStart = e.startHour * 60 + e.startMinute;
-                        const eEnd = eStart + e.durationMinutes;
+                        const te = getSlot(e);
+                        const eStart = te.startHour * 60 + te.startMinute;
+                        const eEnd = eStart + te.durationMinutes;
                         return start < eEnd && end > eStart;
                     });
                     if (!hasOverlap) {
@@ -965,9 +1055,10 @@ export const Logic = {
                 // Prefer emitting RRULE only when there are at least 2 matching dates
                 const useRRule = Boolean(firstMatchingDate && theoreticalDates.length > 0 && actualDates.some(d => theoreticalDates.includes(d)));
                 const eventStart = useRRule ? firstMatchingDate! : Logic.parseLocalDate(actualDates[0]);
-                const duration = Math.max(5, appt.durationMinutes || 45);
-                const dtStart = formatDateWithTime(eventStart, appt.startHour, appt.startMinute, 0);
-                const dtEnd = formatDateWithTime(eventStart, appt.startHour, appt.startMinute, duration);
+                const effTime = Logic.getEffectiveTime(appt, dayIdx);
+                const duration = Math.max(5, effTime.durationMinutes || 45);
+                const dtStart = formatDateWithTime(eventStart, effTime.startHour, effTime.startMinute, 0);
+                const dtEnd = formatDateWithTime(eventStart, effTime.startHour, effTime.startMinute, duration);
 
                 lines.push("BEGIN:VEVENT");
                 pushLine(lines, `UID:${appt.id}-${academicYearStart}-${dayIdx}@yearlyscheduler`);
@@ -979,19 +1070,19 @@ export const Logic = {
                     pushLine(lines, `RRULE:${rrule}`);
                     if (exDates.length > 0) {
                         const exDateStrings = exDates.map(dStr =>
-                            formatDateWithTime(Logic.parseLocalDate(dStr), appt.startHour, appt.startMinute, 0)
+                            formatDateWithTime(Logic.parseLocalDate(dStr), effTime.startHour, effTime.startMinute, 0)
                         );
                         pushLine(lines, `EXDATE;TZID=${tzid}:${exDateStrings.join(',')}`);
                     }
                     if (rDates.length > 0) {
                         const rDateStrings = rDates.map(dStr =>
-                            formatDateWithTime(Logic.parseLocalDate(dStr), appt.startHour, appt.startMinute, 0)
+                            formatDateWithTime(Logic.parseLocalDate(dStr), effTime.startHour, effTime.startMinute, 0)
                         );
                         pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
                     }
                 } else if (actualDates.length > 1) {
                     const rDateStrings = actualDates.slice(1).map(dStr =>
-                        formatDateWithTime(Logic.parseLocalDate(dStr), appt.startHour, appt.startMinute, 0)
+                        formatDateWithTime(Logic.parseLocalDate(dStr), effTime.startHour, effTime.startMinute, 0)
                     );
                     pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
                 }
@@ -1082,16 +1173,29 @@ export const Logic = {
 
         const datesString = monthOrder.map(month => `${month}: ${groupedDates[month].join(', ')}`).join('\n');
 
-        const endTimeMin = appt.startMinute + appt.durationMinutes;
-        const endH = appt.startHour + Math.floor(endTimeMin / 60);
-        const endM = endTimeMin % 60;
+        const hasVaryingTimes = Logic.hasCustomDayTimes(appt);
+        const startTimeLabel = hasVaryingTimes
+            ? Logic.formatScheduleTimeSummary(appt, 'en')
+            : Logic.formatTime(appt.startHour, appt.startMinute);
+        const endTimeLabel = hasVaryingTimes
+            ? (appt.daysOfWeek || []).map(d => {
+                const eff = Logic.getEffectiveTime(appt, d);
+                const endMin = eff.startMinute + eff.durationMinutes;
+                return `${CONSTANTS.DAYS[d]} ${Logic.formatTime(eff.startHour + Math.floor(endMin / 60), endMin % 60)}`;
+            }).join(' / ')
+            : (() => {
+                const endTimeMin = appt.startMinute + appt.durationMinutes;
+                const endH = appt.startHour + Math.floor(endTimeMin / 60);
+                const endM = endTimeMin % 60;
+                return Logic.formatTime(endH, endM);
+            })();
 
         const baseText = usedTemplate
             .replace(/{{year}}/g, yearLabel)
             .replace(/{{title}}/g, appt.title)
             .replace(/{{location}}/g, appt.location)
-            .replace(/{{startTime}}/g, Logic.formatTime(appt.startHour, appt.startMinute))
-            .replace(/{{endTime}}/g, Logic.formatTime(endH, endM))
+            .replace(/{{startTime}}/g, startTimeLabel)
+            .replace(/{{endTime}}/g, endTimeLabel)
             .replace(/{{dates}}/g, datesString)
             .replace(/{{count}}/g, dates.length.toString())
             .replace(/.*\{{fee\}}.*\n?/g, '');
@@ -1126,6 +1230,16 @@ export const Logic = {
         const filename = `${safeBase}_${yearLabel}.pdf`;
 
         const formatRange = (a: Appointment) => {
+            if (Logic.hasCustomDayTimes(a) && a.daysOfWeek) {
+                return [...a.daysOfWeek]
+                    .sort((x, y) => x - y)
+                    .map(d => {
+                        const eff = Logic.getEffectiveTime(a, d);
+                        const endMin = eff.startHour * 60 + eff.startMinute + eff.durationMinutes;
+                        return `${CONSTANTS.DAYS[d]} ${Logic.formatTime(eff.startHour, eff.startMinute)}-${Logic.formatTime(Math.floor(endMin / 60), endMin % 60)}`;
+                    })
+                    .join(' / ');
+            }
             const endMin = a.startHour * 60 + a.startMinute + a.durationMinutes;
             return `${Logic.formatTime(a.startHour, a.startMinute)} - ${Logic.formatTime(Math.floor(endMin / 60), endMin % 60)}`;
         };
@@ -1846,11 +1960,12 @@ export const Logic = {
                 if (appt.observeSummerVacation && Logic.isSummerVacation(month, dateNum)) continue;
             }
 
+            const eff = Logic.getEffectiveTime(appt, dow);
             const conflicts = Logic.findConflictsOnDate(
                 dateStr,
-                appt.startHour,
-                appt.startMinute,
-                appt.durationMinutes,
+                eff.startHour,
+                eff.startMinute,
+                eff.durationMinutes,
                 scheduleMap,
                 appt.id
             ).map(c => c.title || 'Lesson');
@@ -1918,11 +2033,12 @@ export const Logic = {
             if (Logic.isObon(d.getMonth(), d.getDate())) continue;
             if (appt.observeSummerVacation && Logic.isSummerVacation(d.getMonth(), d.getDate())) continue;
 
+            const eff = Logic.getEffectiveTime(appt, d.getDay());
             const conflicts = Logic.findConflictsOnDate(
                 dateStr,
-                appt.startHour,
-                appt.startMinute,
-                appt.durationMinutes,
+                eff.startHour,
+                eff.startMinute,
+                eff.durationMinutes,
                 scheduleMap,
                 appt.id
             );
@@ -1945,17 +2061,20 @@ export const Logic = {
         const yearLabel = Logic.formatAcademicYear(academicYearStart);
         const dates = Logic.getAnnualLessonDates(appt, personalHolidays, academicYearStart);
         const headers = ['Lesson #', 'Date', 'Day', 'Start Time', 'Duration', 'Class', 'Location', 'Tags', 'Substitute?'];
-        const rows = dates.map(({ date, lessonNum, isSub }) => [
-            lessonNum,
-            Logic.formatDateStr(date),
-            CONSTANTS.DAYS[date.getDay()],
-            Logic.formatTime(appt.startHour, appt.startMinute),
-            appt.durationMinutes,
-            appt.title,
-            appt.location,
-            (appt.tags || []).join('; '),
-            isSub ? 'Yes' : 'No'
-        ]);
+        const rows = dates.map(({ date, lessonNum, isSub }) => {
+            const eff = Logic.getEffectiveTime(appt, date.getDay());
+            return [
+                lessonNum,
+                Logic.formatDateStr(date),
+                CONSTANTS.DAYS[date.getDay()],
+                Logic.formatTime(eff.startHour, eff.startMinute),
+                eff.durationMinutes,
+                appt.title,
+                appt.location,
+                (appt.tags || []).join('; '),
+                isSub ? 'Yes' : 'No'
+            ];
+        });
         Logic.downloadCSV(`${Logic.sanitizeFilename(appt.title, 'class')}_${yearLabel}_schedule.csv`, [headers, ...rows]);
     },
 
@@ -1964,8 +2083,17 @@ export const Logic = {
         let text = `📅 ${yearLabel} Class Schedule Summary\n\n`;
         appointments.forEach(appt => {
             text += `📌 ${appt.title}\n`;
-            const days = appt.daysOfWeek.map(d => CONSTANTS.DAYS[d]).join(', ');
-            text += `   ${days} ${Logic.formatTime(appt.startHour, appt.startMinute)} - ${Logic.formatTime(appt.startHour + Math.floor((appt.startMinute + appt.durationMinutes) / 60), (appt.startMinute + appt.durationMinutes) % 60)}\n`;
+            if (Logic.hasCustomDayTimes(appt) && appt.daysOfWeek) {
+                const slots = [...appt.daysOfWeek].sort((a, b) => a - b).map(d => {
+                    const eff = Logic.getEffectiveTime(appt, d);
+                    const endM = eff.startMinute + eff.durationMinutes;
+                    return `${CONSTANTS.DAYS[d]} ${Logic.formatTime(eff.startHour, eff.startMinute)} - ${Logic.formatTime(eff.startHour + Math.floor(endM / 60), endM % 60)}`;
+                }).join(' / ');
+                text += `   ${slots}\n`;
+            } else {
+                const days = appt.daysOfWeek.map(d => CONSTANTS.DAYS[d]).join(', ');
+                text += `   ${days} ${Logic.formatTime(appt.startHour, appt.startMinute)} - ${Logic.formatTime(appt.startHour + Math.floor((appt.startMinute + appt.durationMinutes) / 60), (appt.startMinute + appt.durationMinutes) % 60)}\n`;
+            }
             text += `   ${appt.location}\n\n`;
         });
         return text;
@@ -2011,12 +2139,14 @@ export const Logic = {
         const myStart = startHour * 60 + startMinute;
         const myEnd = myStart + durationMinutes;
 
+        const dow = Logic.parseLocalDate(dateStr).getDay();
         return dayEntries
             .filter(entry => {
                 if (excludeApptId && entry.appt.id === excludeApptId) return false;
                 if (entry.appt.isSubstitute || entry.isSub) return false;
-                const otherStart = entry.appt.startHour * 60 + entry.appt.startMinute;
-                const otherEnd = otherStart + entry.appt.durationMinutes;
+                const eff = Logic.getEffectiveTime(entry.appt, dow);
+                const otherStart = eff.startHour * 60 + eff.startMinute;
+                const otherEnd = otherStart + eff.durationMinutes;
                 return myStart < otherEnd && myEnd > otherStart;
             })
             .map(entry => entry.appt);
@@ -2059,20 +2189,23 @@ export const Logic = {
     },
 
     getDateConflictPairs: (
-        dayEntries: { appt: Appointment; isSub: boolean }[]
+        dayEntries: { appt: Appointment; isSub: boolean }[],
+        dayIndex?: number
     ): Map<string, Appointment[]> => {
         const conflictMap = new Map<string, Appointment[]>();
         const active = dayEntries.filter(e => !e.appt.isSubstitute && !e.isSub);
 
         for (let i = 0; i < active.length; i++) {
             const a = active[i].appt;
-            const aStart = a.startHour * 60 + a.startMinute;
-            const aEnd = aStart + a.durationMinutes;
+            const ta = Logic.getEffectiveTime(a, dayIndex);
+            const aStart = ta.startHour * 60 + ta.startMinute;
+            const aEnd = aStart + ta.durationMinutes;
 
             for (let j = i + 1; j < active.length; j++) {
                 const b = active[j].appt;
-                const bStart = b.startHour * 60 + b.startMinute;
-                const bEnd = bStart + b.durationMinutes;
+                const tb = Logic.getEffectiveTime(b, dayIndex);
+                const bStart = tb.startHour * 60 + tb.startMinute;
+                const bEnd = bStart + tb.durationMinutes;
 
                 if (aStart < bEnd && aEnd > bStart) {
                     const listA = conflictMap.get(a.id) || [];
@@ -2141,6 +2274,7 @@ export const Logic = {
                 startHour: params.startHour,
                 startMinute: params.startMinute,
                 durationMinutes: params.durationMinutes,
+                dayTimes: params.dayTimes,
                 clientId: params.clientId
             }];
 
@@ -2223,11 +2357,12 @@ export const Logic = {
 
             const conflictMap = new Map<string, Appointment>();
             slotsToCheck.forEach(slot => {
+                const eff = Logic.getEffectiveTime(slot, dow);
                 Logic.findConflictsOnDate(
                     dateStr,
-                    slot.startHour,
-                    slot.startMinute,
-                    slot.durationMinutes,
+                    eff.startHour,
+                    eff.startMinute,
+                    eff.durationMinutes,
                     scheduleMap
                 ).forEach(c => conflictMap.set(c.id, c));
             });

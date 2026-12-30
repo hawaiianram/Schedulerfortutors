@@ -109,8 +109,13 @@ export const WeekByWeekView: React.FC<Props> = ({
                 map.set(key, list);
             });
         });
-        map.forEach(list => {
-            list.sort((a, b) => (a.appt.startHour * 60 + a.appt.startMinute) - (b.appt.startHour * 60 + b.appt.startMinute));
+        map.forEach((list, dateKey) => {
+            const dow = Logic.parseLocalDate(dateKey).getDay();
+            list.sort((a, b) => {
+                const ta = Logic.getEffectiveTime(a.appt, dow);
+                const tb = Logic.getEffectiveTime(b.appt, dow);
+                return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
+            });
         });
         return map;
     }, [appointments, personalHolidays, academicYearStart]);
@@ -134,8 +139,13 @@ export const WeekByWeekView: React.FC<Props> = ({
                 map.set(key, list);
             });
         });
-        map.forEach(list => {
-            list.sort((a, b) => (a.appt.startHour * 60 + a.appt.startMinute) - (b.appt.startHour * 60 + b.appt.startMinute));
+        map.forEach((list, dateKey) => {
+            const dow = Logic.parseLocalDate(dateKey).getDay();
+            list.sort((a, b) => {
+                const ta = Logic.getEffectiveTime(a.appt, dow);
+                const tb = Logic.getEffectiveTime(b.appt, dow);
+                return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
+            });
         });
         return map;
     }, [conflictPool, appointments, scheduleMap, personalHolidays, academicYearStart]);
@@ -155,7 +165,7 @@ export const WeekByWeekView: React.FC<Props> = ({
         const visibleIds = new Set(appointments.map(a => a.id));
         fullScheduleMap.forEach((entries, dateStr) => {
             if (entries.length < 2) return;
-            const conflicts = Logic.getDateConflictPairs(entries);
+            const conflicts = Logic.getDateConflictPairs(entries, Logic.parseLocalDate(dateStr).getDay());
             if (conflicts.size > 0) {
                 for (const id of conflicts.keys()) {
                     if (visibleIds.has(id)) {
@@ -195,7 +205,7 @@ export const WeekByWeekView: React.FC<Props> = ({
             const isSummer = Logic.isSummerVacation(date.getMonth(), date.getDate());
             const entries = inYear ? (scheduleMap.get(dateStr) || []) : [];
             const fullEntries = inYear ? (fullScheduleMap.get(dateStr) || []) : [];
-            const fullConflictMap = Logic.getDateConflictPairs(fullEntries);
+            const fullConflictMap = Logic.getDateConflictPairs(fullEntries, date.getDay());
             const visibleIds = new Set(entries.map(e => e.appt.id));
             const conflictMap = new Map<string, Appointment[]>();
             fullConflictMap.forEach((others, id) => {
@@ -222,11 +232,13 @@ export const WeekByWeekView: React.FC<Props> = ({
                     if (shortfall <= 0) return;
 
                     // Check if scheduled time slot is free of conflicts with active lessons
-                    const myStart = appt.startHour * 60 + appt.startMinute;
-                    const myEnd = myStart + appt.durationMinutes;
+                    const myEff = Logic.getEffectiveTime(appt, dow);
+                    const myStart = myEff.startHour * 60 + myEff.startMinute;
+                    const myEnd = myStart + myEff.durationMinutes;
                     const hasBlocker = activeBlockers.some(b => {
-                        const bStart = b.appt.startHour * 60 + b.appt.startMinute;
-                        const bEnd = bStart + b.appt.durationMinutes;
+                        const bEff = Logic.getEffectiveTime(b.appt, dow);
+                        const bStart = bEff.startHour * 60 + bEff.startMinute;
+                        const bEnd = bStart + bEff.durationMinutes;
                         return myStart < bEnd && myEnd > bStart;
                     });
                     if (hasBlocker) return;
@@ -244,7 +256,11 @@ export const WeekByWeekView: React.FC<Props> = ({
                     });
                 });
 
-                suggestions.sort((a, b) => (a.appt.startHour * 60 + a.appt.startMinute) - (b.appt.startHour * 60 + b.appt.startMinute));
+                suggestions.sort((a, b) => {
+                    const ta = Logic.getEffectiveTime(a.appt, dow);
+                    const tb = Logic.getEffectiveTime(b.appt, dow);
+                    return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
+                });
             }
 
             // Combined layout so scheduled cards and suggestion cards never overlap visually
@@ -255,7 +271,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                     id: s.key
                 }))
             ];
-            const layoutMap = Logic.calculateLayout(layoutItems);
+            const layoutMap = Logic.calculateLayout(layoutItems, date.getDay());
 
             return {
                 date,
@@ -297,7 +313,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                     conflictSummaries.push({
                         dateStr: day.dateStr,
                         dayIndex: day.dayIndex,
-                        text: `${entry.appt.title || t.new_lesson} ↔ ${other.title || t.new_lesson} (${Logic.formatTime(entry.appt.startHour, entry.appt.startMinute)})`,
+                        text: `${entry.appt.title || t.new_lesson} ↔ ${other.title || t.new_lesson} (${(() => { const ef = Logic.getEffectiveTime(entry.appt, day.dayIndex); return Logic.formatTime(ef.startHour, ef.startMinute); })()})`,
                         firstEntry: entry,
                         conflicts: others
                     });
@@ -356,8 +372,9 @@ export const WeekByWeekView: React.FC<Props> = ({
             const need = remainingNeed.has(s.appt.id) ? remainingNeed.get(s.appt.id)! : s.shortfall;
             if (need <= 0) return;
 
-            const myStart = s.appt.startHour * 60 + s.appt.startMinute;
-            const myEnd = myStart + s.appt.durationMinutes;
+            const myEff = Logic.getEffectiveTime(s.appt, Logic.parseLocalDate(s.dateStr).getDay());
+            const myStart = myEff.startHour * 60 + myEff.startMinute;
+            const myEnd = myStart + myEff.durationMinutes;
             const taken = acceptedByDate.get(s.dateStr) || [];
             if (taken.some(slot => myStart < slot.end && myEnd > slot.start)) return;
 
@@ -575,7 +592,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                                 >
                                     {s.isRestore ? <RotateCcw size={11} /> : <PlusCircle size={11} />}
                                     <span>
-                                        {dayName} {d.getMonth() + 1}/{d.getDate()} · {s.appt.title || t.new_lesson} ({Logic.formatTime(s.appt.startHour, s.appt.startMinute)})
+                                        {dayName} {d.getMonth() + 1}/{d.getDate()} · {s.appt.title || t.new_lesson} ({(() => { const ef = Logic.getEffectiveTime(s.appt, d.getDay()); return Logic.formatTime(ef.startHour, ef.startMinute); })()})
                                     </span>
                                     <span className="opacity-75 font-mono text-[10px]">
                                         {s.scheduledCount}/{s.appt.targetLessons}
@@ -620,15 +637,18 @@ export const WeekByWeekView: React.FC<Props> = ({
                         const dayLabel = (lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS)[day.dayIndex];
                         const hasDayConflict = day.conflictMap.size > 0;
 
-                        const offGridScheduled = day.entries.filter(
-                            e => e.appt.startHour < CONSTANTS.START_HOUR || e.appt.startHour >= CONSTANTS.END_HOUR
-                        );
-                        const visibleScheduled = day.entries.filter(
-                            e => e.appt.startHour >= CONSTANTS.START_HOUR && e.appt.startHour < CONSTANTS.END_HOUR
-                        );
-                        const visibleSuggestions = day.suggestions.filter(
-                            s => s.appt.startHour >= CONSTANTS.START_HOUR && s.appt.startHour < CONSTANTS.END_HOUR
-                        );
+                        const offGridScheduled = day.entries.filter(e => {
+                            const ef = Logic.getEffectiveTime(e.appt, day.dayIndex);
+                            return ef.startHour < CONSTANTS.START_HOUR || ef.startHour >= CONSTANTS.END_HOUR;
+                        });
+                        const visibleScheduled = day.entries.filter(e => {
+                            const ef = Logic.getEffectiveTime(e.appt, day.dayIndex);
+                            return ef.startHour >= CONSTANTS.START_HOUR && ef.startHour < CONSTANTS.END_HOUR;
+                        });
+                        const visibleSuggestions = day.suggestions.filter(s => {
+                            const ef = Logic.getEffectiveTime(s.appt, day.dayIndex);
+                            return ef.startHour >= CONSTANTS.START_HOUR && ef.startHour < CONSTANTS.END_HOUR;
+                        });
 
                         const blockingEvent = day.dayEvents.find(e => e.blocksLessons);
                         const infoEvent = day.dayEvents.find(e => !e.blocksLessons);
@@ -753,9 +773,10 @@ export const WeekByWeekView: React.FC<Props> = ({
                                     {/* Scheduled Lesson Cards */}
                                     {visibleScheduled.map(entry => {
                                         const { appt, lessonNum, isSub, isExtra } = entry;
-                                        const minutesFromStart = (appt.startHour - CONSTANTS.START_HOUR) * 60 + appt.startMinute;
+                                        const effTime = Logic.getEffectiveTime(appt, day.dayIndex);
+                                        const minutesFromStart = (effTime.startHour - CONSTANTS.START_HOUR) * 60 + effTime.startMinute;
                                         const top = (minutesFromStart / 60) * CONSTANTS.PIXELS_PER_HOUR;
-                                        const height = Math.max(28, (appt.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
+                                        const height = Math.max(28, (effTime.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
 
                                         const layout = day.layoutMap.get(appt.id) || { col: 0, total: 1 };
                                         const width = 100 / layout.total;
@@ -795,7 +816,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                                             >
                                                 <div className="flex justify-between items-start leading-none gap-1">
                                                     <div className="font-bold truncate text-[11px]">{appt.title || t.new_lesson}</div>
-                                                    <div className="opacity-80 text-[9px] whitespace-nowrap">{Logic.formatTime(appt.startHour, appt.startMinute)}</div>
+                                                    <div className="opacity-80 text-[9px] whitespace-nowrap">{Logic.formatTime(effTime.startHour, effTime.startMinute)}</div>
                                                 </div>
 
                                                 <div className="flex items-center flex-wrap gap-1 mt-0.5">
@@ -859,9 +880,10 @@ export const WeekByWeekView: React.FC<Props> = ({
                                     {/* Under-Quota Suggested Open Slot Cards */}
                                     {visibleSuggestions.map(s => {
                                         const { appt, scheduledCount, shortfall, isRestore } = s;
-                                        const minutesFromStart = (appt.startHour - CONSTANTS.START_HOUR) * 60 + appt.startMinute;
+                                        const effTime = Logic.getEffectiveTime(appt, day.dayIndex);
+                                        const minutesFromStart = (effTime.startHour - CONSTANTS.START_HOUR) * 60 + effTime.startMinute;
                                         const top = (minutesFromStart / 60) * CONSTANTS.PIXELS_PER_HOUR;
-                                        const height = Math.max(30, (appt.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
+                                        const height = Math.max(30, (effTime.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
 
                                         const layout = day.layoutMap.get(s.key) || { col: 0, total: 1 };
                                         const width = 100 / layout.total;
@@ -891,7 +913,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                                                         {appt.title || t.new_lesson}
                                                     </span>
                                                     <span className="text-[9px] opacity-80 whitespace-nowrap">
-                                                        {Logic.formatTime(appt.startHour, appt.startMinute)}
+                                                        {Logic.formatTime(effTime.startHour, effTime.startMinute)}
                                                     </span>
                                                 </div>
                                                 <div className="flex justify-between items-end mt-auto gap-1">
@@ -925,11 +947,10 @@ export const WeekByWeekView: React.FC<Props> = ({
                                     {quickAction.entry.appt.title || t.new_lesson}
                                 </h3>
                                 <div className="text-xs text-[#53657D] mt-0.5">
-                                    {Logic.formatTime(quickAction.entry.appt.startHour, quickAction.entry.appt.startMinute)}
-                                    {' · '}
-                                    {quickAction.entry.appt.durationMinutes} min
-                                    {' · '}
-                                    #{quickAction.entry.lessonNum}/{quickAction.entry.appt.targetLessons}
+                                    {(() => {
+                                        const qEff = Logic.getEffectiveTime(quickAction.entry.appt, Logic.parseLocalDate(quickAction.dateStr).getDay());
+                                        return `${Logic.formatTime(qEff.startHour, qEff.startMinute)} · ${qEff.durationMinutes} min · #${quickAction.entry.lessonNum}/${quickAction.entry.appt.targetLessons}`;
+                                    })()}
                                 </div>
                             </div>
                             <button onClick={() => setQuickAction(null)} className="text-gray-400 hover:text-gray-600">
@@ -945,7 +966,10 @@ export const WeekByWeekView: React.FC<Props> = ({
                                 <div>
                                     {t.overlaps_with}{' '}
                                     <strong>
-                                        {quickAction.conflicts.map(c => `${c.title || t.new_lesson} (${Logic.formatTime(c.startHour, c.startMinute)})`).join(', ')}
+                                        {quickAction.conflicts.map(c => {
+                                            const cEff = Logic.getEffectiveTime(c, Logic.parseLocalDate(quickAction.dateStr).getDay());
+                                            return `${c.title || t.new_lesson} (${Logic.formatTime(cEff.startHour, cEff.startMinute)})`;
+                                        }).join(', ')}
                                     </strong>
                                 </div>
                                 <div className="pt-2 border-t border-[#D1335B]/20">

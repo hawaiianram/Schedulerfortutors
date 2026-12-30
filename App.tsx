@@ -1033,6 +1033,21 @@ export default function App() {
             appointments: prev.appointments.map(appt => {
                 if (appt.id !== id) return appt;
                 const newDays = appt.daysOfWeek.length === 1 ? [targetDayIndex] : [...appt.daysOfWeek];
+                if (appt.dayTimes && appt.daysOfWeek.length > 1 && appt.daysOfWeek.includes(targetDayIndex)) {
+                    const prevEff = Logic.getEffectiveTime(appt, targetDayIndex);
+                    return {
+                        ...appt,
+                        dayTimes: {
+                            ...appt.dayTimes,
+                            [targetDayIndex]: {
+                                startHour,
+                                startMinute,
+                                durationMinutes: prevEff.durationMinutes
+                            }
+                        },
+                        daysOfWeek: newDays
+                    };
+                }
                 return {
                     ...appt,
                     startHour,
@@ -1111,13 +1126,15 @@ export default function App() {
         const active = dayAppts.filter(a => !a.isSubstitute);
         for (let i = 0; i < active.length; i++) {
             const a = active[i];
-            const aStart = a.startHour * 60 + a.startMinute;
-            const aEnd = aStart + a.durationMinutes;
+            const ta = Logic.getEffectiveTime(a, dayIdx);
+            const aStart = ta.startHour * 60 + ta.startMinute;
+            const aEnd = aStart + ta.durationMinutes;
             const aWeeks = Logic.getEffectiveWeeksOfMonth(a, dayIdx);
             for (let j = i + 1; j < active.length; j++) {
                 const b = active[j];
-                const bStart = b.startHour * 60 + b.startMinute;
-                const bEnd = bStart + b.durationMinutes;
+                const tb = Logic.getEffectiveTime(b, dayIdx);
+                const bStart = tb.startHour * 60 + tb.startMinute;
+                const bEnd = bStart + tb.durationMinutes;
                 if (aStart < bEnd && bStart < aEnd) {
                     const bWeeks = Logic.getEffectiveWeeksOfMonth(b, dayIdx);
                     if (weeksCanOverlap(aWeeks, bWeeks)) {
@@ -1145,7 +1162,7 @@ export default function App() {
     }, [filteredWeeklyAppointments, weekPattern]);
 
     const dayLayouts = useMemo(() => {
-        return filteredByDay.map(dayAppts => Logic.calculateLayout(dayAppts));
+        return filteredByDay.map((dayAppts, dayIdx) => Logic.calculateLayout(dayAppts, dayIdx));
     }, [filteredByDay]);
 
     const dayConflictIds = useMemo(() => {
@@ -1168,7 +1185,7 @@ export default function App() {
         let firstConflictDate: string | null = null;
         Array.from(scheduleMap.keys()).sort().some(dateStr => {
             const entries = scheduleMap.get(dateStr) || [];
-            if (entries.length >= 2 && Logic.getDateConflictPairs(entries).size > 0) {
+            if (entries.length >= 2 && Logic.getDateConflictPairs(entries, Logic.parseLocalDate(dateStr).getDay()).size > 0) {
                 firstConflictDate = dateStr;
                 return true;
             }
