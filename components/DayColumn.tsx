@@ -9,6 +9,8 @@ interface DayColumnProps {
     dayIndex: number;
     appointments: Appointment[];
     dayLayout: DayLayoutMap;
+    conflictingIds?: Set<string>;
+    weekPattern?: 'all' | 'weekA' | 'weekB';
     onDragDrop: (e: React.DragEvent, dayIndex: number) => void;
     onSlotClick: (dayIndex: number, hour: number, minute: number) => void;
     onEditAppt: (appt: Appointment) => void;
@@ -17,7 +19,17 @@ interface DayColumnProps {
 }
 
 export const DayColumn: React.FC<DayColumnProps> = React.memo(({
-    day, dayIndex, appointments, dayLayout, onDragDrop, onSlotClick, onEditAppt, appointmentStats, lang
+    day,
+    dayIndex,
+    appointments,
+    dayLayout,
+    conflictingIds,
+    weekPattern = 'all',
+    onDragDrop,
+    onSlotClick,
+    onEditAppt,
+    appointmentStats,
+    lang
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
 
@@ -34,11 +46,31 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
         a => a.startHour < CONSTANTS.START_HOUR || a.startHour >= CONSTANTS.END_HOUR
     );
 
+    const isCompactSunday = dayIndex === 0 && appointments.length === 0;
+    const shortHeaderLabel = isCompactSunday
+        ? (lang === 'ja' ? day : day.slice(0, 2))
+        : day;
+
+    const headerStyle = isCompactSunday
+        ? 'bg-[#E5EAF0] text-[#8393A7]'
+        : weekPattern === 'weekA'
+            ? 'bg-indigo-50 text-indigo-900 border-b-indigo-200'
+            : weekPattern === 'weekB'
+                ? 'bg-amber-50 text-amber-900 border-b-amber-200'
+                : 'bg-[#EBEFF3] text-[#374355]';
+
+    const colWidthClass = isCompactSunday
+        ? 'w-11 sm:w-12 lg:w-14 flex-shrink-0 bg-[#F4F6F9]'
+        : 'flex-1 min-w-[115px] sm:min-w-[130px] lg:min-w-[140px] bg-white';
+
     return (
-        <div className="flex-1 border-r border-[#ADB9C9] min-w-[140px] relative bg-white group flex flex-col">
+        <div className={`border-r border-[#ADB9C9] relative group flex flex-col ${colWidthClass}`}>
             {/* Header */}
-            <div className="h-10 bg-[#EBEFF3] border-b border-[#ADB9C9] flex items-center justify-center font-bold text-[#374355] sticky top-0 z-10 shadow-sm box-border">
-                <span>{day}</span>
+            <div
+                title={day}
+                className={`h-10 border-b border-[#ADB9C9] flex items-center justify-center font-bold sticky top-0 z-10 shadow-sm box-border ${headerStyle} ${isCompactSunday ? 'text-[11px]' : 'text-sm'}`}
+            >
+                <span>{shortHeaderLabel}</span>
                 {offGridAppointments.length > 0 && (
                     <button
                         onClick={() => onEditAppt(offGridAppointments[0])}
@@ -60,7 +92,7 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                 {Array.from({ length: CONSTANTS.END_HOUR - CONSTANTS.START_HOUR }).map((_, i) => (
                     <div
                         key={i}
-                        className="border-t border-[#EBEFF3] hover:bg-[#EBEFF3]/40 transition-colors box-border first:border-t-0"
+                        className={`border-t border-[#EBEFF3] transition-colors box-border first:border-t-0 ${isCompactSunday ? 'hover:bg-[#E5EAF0]/70' : 'hover:bg-[#EBEFF3]/40'}`}
                         style={{ height: CONSTANTS.PIXELS_PER_HOUR }}
                         onClick={(e) => {
                             const rect = e.currentTarget.getBoundingClientRect();
@@ -77,7 +109,7 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                 ))}
 
                 {/* Appointments */}
-                {visibleAppointments.map((appt, index) => {
+                {visibleAppointments.map((appt) => {
                     const minutesFromStart = (appt.startHour - CONSTANTS.START_HOUR) * 60 + appt.startMinute;
                     const top = (minutesFromStart / 60) * CONSTANTS.PIXELS_PER_HOUR;
                     const height = Math.max(24, (appt.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
@@ -88,7 +120,10 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                     const width = 100 / layout.total;
                     const left = layout.col * width;
 
-                    const hasConflict = layout.total > 1 && !appt.isSubstitute;
+                    const dayFreq = (appt.dayFrequencies && appt.dayFrequencies[dayIndex]) || appt.frequency || 'Weekly';
+                    const hasConflict = conflictingIds
+                        ? conflictingIds.has(appt.id)
+                        : (layout.total > 1 && !appt.isSubstitute);
 
                     const scheduledCount = appointmentStats[appt.id] ? appointmentStats[appt.id].length : 0;
                     const isMismatch = scheduledCount !== appt.targetLessons;
@@ -99,6 +134,14 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
 
                     const hasTextbooks = appt.textbooks && appt.textbooks.length > 0;
                     const studentCount = appt.roster ? appt.roster.length : 0;
+
+                    const freqBadge = dayFreq === '1st_3rd'
+                        ? { label: t.week_pattern_a_badge, cls: 'bg-indigo-600 text-white' }
+                        : dayFreq === '2nd_4th'
+                            ? { label: t.week_pattern_b_badge, cls: 'bg-amber-600 text-white' }
+                            : dayFreq === 'Monthly'
+                                ? { label: t.week_pattern_m_badge, cls: 'bg-slate-600 text-white' }
+                                : null;
 
                     return (
                         <div
@@ -121,7 +164,18 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                                 <div className="opacity-75 text-[9px] whitespace-nowrap">{Logic.formatTime(appt.startHour, appt.startMinute)}</div>
                             </div>
 
-                            {appt.isSubstitute && <div className="text-[9px] font-bold italic text-gray-500">{t.sub}</div>}
+                            {(freqBadge || appt.isSubstitute) && (
+                                <div className="flex items-center flex-wrap gap-1 mb-0.5">
+                                    {freqBadge && (
+                                        <span className={`px-1 py-0.5 rounded text-[8px] font-bold leading-none whitespace-nowrap shadow-sm ${freqBadge.cls}`}>
+                                            {freqBadge.label}
+                                        </span>
+                                    )}
+                                    {appt.isSubstitute && (
+                                        <span className="text-[9px] font-bold italic text-gray-500">{t.sub}</span>
+                                    )}
+                                </div>
+                            )}
 
                             {/* Bottom Line: Metadata & Indicators */}
                             <div className="flex justify-between items-end mt-auto gap-1">

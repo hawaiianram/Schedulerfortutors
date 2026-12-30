@@ -597,7 +597,7 @@ export const WeekByWeekView: React.FC<Props> = ({
 
             {/* Main 7-Column Week Time Grid */}
             <div className="flex-1 overflow-auto relative">
-                <div className="flex min-w-[680px] sm:min-w-[840px] lg:min-w-[1000px] pb-20">
+                <div className="flex min-w-[620px] sm:min-w-[780px] lg:min-w-[920px] pb-20">
                     {/* Time Ruler */}
                     <div className="w-11 sm:w-14 lg:w-16 flex-shrink-0 bg-white border-r border-[#ADB9C9] sticky left-0 z-20">
                         <div className="h-14 border-b border-[#ADB9C9] bg-[#EBEFF3] sticky top-0 z-30 box-border"></div>
@@ -644,42 +644,75 @@ export const WeekByWeekView: React.FC<Props> = ({
                         else if (isToday) headerBg = 'bg-[#0081D5]/15 text-[#0081D5]';
                         else if (day.isObon) headerBg = 'bg-[#FF9947]/20 text-[#d97526]';
 
+                        const isCompactSunday = day.dayIndex === 0 && day.entries.length === 0 && day.suggestions.length === 0;
+                        const occInMonth = Math.ceil(day.date.getDate() / 7);
+                        const occBadge = day.inYear && !isCompactSunday && (occInMonth === 1 || occInMonth === 3)
+                            ? { label: 'A', title: t.week_pattern_a, cls: 'bg-indigo-100 text-indigo-700' }
+                            : day.inYear && !isCompactSunday && (occInMonth === 2 || occInMonth === 4)
+                                ? { label: 'B', title: t.week_pattern_b, cls: 'bg-amber-100 text-amber-800' }
+                                : null;
+
+                        const colWidthClass = isCompactSunday
+                            ? 'w-11 sm:w-14 lg:w-16 flex-shrink-0'
+                            : 'flex-1 min-w-[115px] sm:min-w-[130px] lg:min-w-[140px]';
+
                         return (
                             <div
                                 key={day.dateStr}
-                                className={`flex-1 border-r border-[#ADB9C9] min-w-[140px] relative flex flex-col ${!day.inYear ? 'bg-gray-50/70' : blockingEvent ? 'bg-teal-50/40' : day.persHol ? 'bg-slate-100/80' : day.natHol ? 'bg-[#D1335B]/[0.03]' : infoEvent ? 'bg-[#F59E0B]/[0.04]' : day.isSummer ? 'bg-[#FF9947]/[0.03]' : 'bg-white'}`}
+                                className={`border-r border-[#ADB9C9] relative flex flex-col ${colWidthClass} ${!day.inYear ? 'bg-gray-50/70' : isCompactSunday ? 'bg-[#F4F6F9]' : blockingEvent ? 'bg-teal-50/40' : day.persHol ? 'bg-slate-100/80' : day.natHol ? 'bg-[#D1335B]/[0.03]' : infoEvent ? 'bg-[#F59E0B]/[0.04]' : day.isSummer ? 'bg-[#FF9947]/[0.03]' : 'bg-white'}`}
                             >
                                 {/* Day Header */}
-                                <div className={`h-14 border-b border-[#ADB9C9] px-1.5 flex flex-col items-center justify-center sticky top-0 z-10 shadow-sm box-border ${headerBg}`}>
-                                    <div className="flex items-center gap-1.5 font-bold text-xs leading-tight">
-                                        <span>{dayLabel}</span>
-                                        <span className={`px-1.5 py-0.5 rounded-full text-[11px] ${isToday ? 'bg-[#0081D5] text-white' : ''}`}>
-                                            {day.date.getMonth() + 1}/{day.date.getDate()}
-                                        </span>
-                                        {hasDayConflict && (
-                                            <AlertTriangle size={12} className="text-[#D1335B] animate-pulse" />
-                                        )}
-                                    </div>
-                                    <div className="text-[10px] truncate max-w-full leading-tight mt-0.5 font-medium opacity-95">
-                                        {!day.inYear && t.outside_year}
-                                        {day.inYear && blockingEvent && (
-                                            <span className="flex items-center gap-1">
-                                                {blockingEvent.category === 'travel' ? <Plane size={9} /> : <CalendarOff size={9} />}
-                                                {blockingEvent.title}
+                                <div
+                                    title={isCompactSunday ? `${dayLabel} ${day.date.getMonth() + 1}/${day.date.getDate()}${day.persHol ? ` • ${day.persHol}` : day.natHol ? ` • ${day.natHol}` : blockingEvent ? ` • ${blockingEvent.title}` : ''}` : undefined}
+                                    className={`h-14 border-b border-[#ADB9C9] px-1 flex flex-col items-center justify-center sticky top-0 z-10 shadow-sm box-border ${isCompactSunday ? 'bg-[#E5EAF0] text-[#8393A7]' : headerBg}`}
+                                >
+                                    {isCompactSunday ? (
+                                        <>
+                                            <span className="text-[10px] font-bold leading-tight">
+                                                {lang === 'ja' ? dayLabel : dayLabel.slice(0, 2)}
                                             </span>
-                                        )}
-                                        {day.inYear && !blockingEvent && day.persHol && (
-                                            <span className="flex items-center gap-1"><CalendarOff size={9} /> {day.persHol}</span>
-                                        )}
-                                        {day.inYear && !blockingEvent && !day.persHol && day.natHol && (
-                                            <span className="flex items-center gap-1"><Flag size={9} /> {day.natHol}</span>
-                                        )}
-                                        {day.inYear && !blockingEvent && !day.persHol && !day.natHol && infoEvent && (
-                                            <span className="flex items-center gap-1"><Sparkles size={9} /> {infoEvent.title}</span>
-                                        )}
-                                        {day.inYear && !blockingEvent && !day.persHol && !day.natHol && !infoEvent && day.isObon && t.obon_label}
-                                        {day.inYear && !blockingEvent && !day.persHol && !day.natHol && !infoEvent && !day.isObon && day.isSummer && t.summer_label}
-                                    </div>
+                                            <span className={`text-[10px] font-semibold mt-0.5 px-1 rounded-full ${isToday ? 'bg-[#0081D5] text-white' : ''}`}>
+                                                {day.date.getMonth() + 1}/{day.date.getDate()}
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <div className="flex items-center gap-1 font-bold text-xs leading-tight">
+                                                <span>{dayLabel}</span>
+                                                <span className={`px-1.5 py-0.5 rounded-full text-[11px] ${isToday ? 'bg-[#0081D5] text-white' : ''}`}>
+                                                    {day.date.getMonth() + 1}/{day.date.getDate()}
+                                                </span>
+                                                {occBadge && (
+                                                    <span title={occBadge.title} className={`px-1 rounded text-[9px] font-extrabold leading-tight ${occBadge.cls}`}>
+                                                        {occBadge.label}
+                                                    </span>
+                                                )}
+                                                {hasDayConflict && (
+                                                    <AlertTriangle size={12} className="text-[#D1335B] animate-pulse" />
+                                                )}
+                                            </div>
+                                            <div className="text-[10px] truncate max-w-full leading-tight mt-0.5 font-medium opacity-95">
+                                                {!day.inYear && t.outside_year}
+                                                {day.inYear && blockingEvent && (
+                                                    <span className="flex items-center gap-1">
+                                                        {blockingEvent.category === 'travel' ? <Plane size={9} /> : <CalendarOff size={9} />}
+                                                        {blockingEvent.title}
+                                                    </span>
+                                                )}
+                                                {day.inYear && !blockingEvent && day.persHol && (
+                                                    <span className="flex items-center gap-1"><CalendarOff size={9} /> {day.persHol}</span>
+                                                )}
+                                                {day.inYear && !blockingEvent && !day.persHol && day.natHol && (
+                                                    <span className="flex items-center gap-1"><Flag size={9} /> {day.natHol}</span>
+                                                )}
+                                                {day.inYear && !blockingEvent && !day.persHol && !day.natHol && infoEvent && (
+                                                    <span className="flex items-center gap-1"><Sparkles size={9} /> {infoEvent.title}</span>
+                                                )}
+                                                {day.inYear && !blockingEvent && !day.persHol && !day.natHol && !infoEvent && day.isObon && t.obon_label}
+                                                {day.inYear && !blockingEvent && !day.persHol && !day.natHol && !infoEvent && !day.isObon && day.isSummer && t.summer_label}
+                                            </div>
+                                        </>
+                                    )}
                                     {offGridScheduled.length > 0 && (
                                         <button
                                             onClick={() => setQuickAction({
@@ -766,6 +799,19 @@ export const WeekByWeekView: React.FC<Props> = ({
                                                 </div>
 
                                                 <div className="flex items-center flex-wrap gap-1 mt-0.5">
+                                                    {(() => {
+                                                        const dayFreq = (appt.dayFrequencies && appt.dayFrequencies[day.dayIndex]) || appt.frequency || 'Weekly';
+                                                        if (dayFreq === '1st_3rd') {
+                                                            return <span className="bg-indigo-600 text-white px-1 rounded text-[8px] font-bold leading-tight">{t.week_pattern_a_badge}</span>;
+                                                        }
+                                                        if (dayFreq === '2nd_4th') {
+                                                            return <span className="bg-amber-600 text-white px-1 rounded text-[8px] font-bold leading-tight">{t.week_pattern_b_badge}</span>;
+                                                        }
+                                                        if (dayFreq === 'Monthly') {
+                                                            return <span className="bg-slate-600 text-white px-1 rounded text-[8px] font-bold leading-tight">{t.week_pattern_m_badge}</span>;
+                                                        }
+                                                        return null;
+                                                    })()}
                                                     {isDoubleBooked && (
                                                         <span className="bg-[#D1335B] text-white px-1 py-0.2 rounded text-[8px] font-bold flex items-center gap-0.5">
                                                             <AlertTriangle size={8} /> {t.double_booked}

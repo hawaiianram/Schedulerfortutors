@@ -26,6 +26,7 @@ export interface Appointment {
     substituteDates: string[];
     substituteTeachers?: Record<string, string>;
     isSubstitute?: boolean;
+    clientId?: string;
 }
 
 export interface DayLayoutItem {
@@ -63,10 +64,44 @@ export interface AcademicYearData {
     events?: CalendarEvent[];
 }
 
+export type ClientType = 'in_house' | 'dispatch';
+
+export interface RecurringBlackout {
+    id: string;
+    label: string;
+    startMonth: number; // 1-12
+    startDay: number;   // 1-31
+    endMonth: number;   // 1-12
+    endDay: number;     // 1-31
+}
+
+export interface OneOffBlackout {
+    id: string;
+    label: string;
+    startDate: string; // YYYY-MM-DD
+    endDate: string;   // YYYY-MM-DD
+}
+
+export interface ClientProfile {
+    id: string;
+    name: string;
+    type: ClientType;
+    defaultLocation?: string;
+    defaultColor?: string;
+    language?: Language;
+    exportNote?: string;
+    skipNationalHolidays?: boolean;
+    observeObon?: boolean;
+    observeSummerVacation?: boolean;
+    recurringBlackouts: RecurringBlackout[];
+    oneOffBlackouts?: OneOffBlackout[];
+}
+
 export interface SchedulerStore {
     version: 'v4';
     activeYear: number;
     years: Record<string, AcademicYearData>;
+    clients?: ClientProfile[];
 }
 
 export type Language = 'en' | 'ja';

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Appointment, PersonalHolidays, CalendarEvent, CalendarEventCategory, Language } from '../types';
+import { Appointment, PersonalHolidays, CalendarEvent, CalendarEventCategory, ClientProfile, Language } from '../types';
 import { Logic } from '../utils/helpers';
 import { CONSTANTS } from '../constants';
+import { ClientManager } from './ClientManager';
 import {
     Users,
     Calendar,
@@ -29,7 +30,8 @@ import {
     Wand2,
     Tag,
     Plane,
-    Sparkles
+    Sparkles,
+    Building2
 } from 'lucide-react';
 
 interface Props {
@@ -48,12 +50,16 @@ interface Props {
     onDeleteHolidays: (dates: string[]) => void;
     onUpsertEvent?: (event: CalendarEvent) => void;
     onDeleteEvent?: (id: string) => void;
+    clients?: ClientProfile[];
+    onUpsertClient?: (client: ClientProfile, assignedClassIds: string[]) => void;
+    onDeleteClient?: (clientId: string) => void;
+    onShowToast?: (msg: string, type?: 'success' | 'error') => void;
     onPrintGroup: (appts: Appointment[]) => void;
     onOpenWizard?: () => void;
     lang: Language;
 }
 
-type TabState = 'classes' | 'holidays';
+type TabState = 'classes' | 'clients' | 'holidays';
 type SortKey = 'title' | 'studentCount' | 'targetLessons' | 'scheduled' | 'tags';
 
 const COMMON_HOLIDAY_LABELS = ['Personal Holiday', 'Clerical Holiday', 'Winter Vacation', 'Spring Vacation', 'Obon', 'School Event'];
@@ -74,6 +80,10 @@ export const ReportsView: React.FC<Props> = ({
     onDeleteHolidays,
     onUpsertEvent,
     onDeleteEvent,
+    clients = [],
+    onUpsertClient,
+    onDeleteClient,
+    onShowToast,
     onPrintGroup,
     onOpenWizard,
     lang
@@ -88,6 +98,7 @@ export const ReportsView: React.FC<Props> = ({
     const [filterText, setFilterText] = useState('');
     const [filterDay, setFilterDay] = useState<number | 'all'>('all');
     const [filterTag, setFilterTag] = useState<string>('all');
+    const [filterClient, setFilterClient] = useState<string>('all');
     const [sortConfig, setSortConfig] = useState<{ key: SortKey; direction: 'asc' | 'desc' } | null>(null);
     const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -124,6 +135,7 @@ export const ReportsView: React.FC<Props> = ({
     useEffect(() => {
         setSelectedIds(new Set());
         setFilterTag('all');
+        setFilterClient('all');
         setConfirmDeleteId(null);
         setConfirmBulkDelete(false);
         setExpandedRowId(null);
@@ -230,6 +242,12 @@ export const ReportsView: React.FC<Props> = ({
         () => Logic.getEffectiveHolidays(personalHolidays, events),
         [personalHolidays, events]
     );
+
+    const clientMap = useMemo(() => {
+        const map = new Map<string, ClientProfile>();
+        clients.forEach(c => map.set(c.id, c));
+        return map;
+    }, [clients]);
 
     const personalHolidayCount = Object.keys(personalHolidays).length;
 
@@ -338,12 +356,19 @@ export const ReportsView: React.FC<Props> = ({
             );
         }
 
+        if (filterClient === '__none__') {
+            processed = processed.filter(item => !item.clientId || !clientMap.has(item.clientId));
+        } else if (filterClient !== 'all') {
+            processed = processed.filter(item => item.clientId === filterClient);
+        }
+
         if (filterText) {
             const lower = filterText.toLowerCase();
             processed = processed.filter(item =>
                 item.title.toLowerCase().includes(lower) ||
                 (item.location && item.location.toLowerCase().includes(lower)) ||
-                (item.tags && item.tags.some(tag => tag.toLowerCase().includes(lower)))
+                (item.tags && item.tags.some(tag => tag.toLowerCase().includes(lower))) ||
+                (item.clientId && clientMap.get(item.clientId)?.name.toLowerCase().includes(lower))
             );
         }
 
@@ -374,7 +399,7 @@ export const ReportsView: React.FC<Props> = ({
         }
 
         return processed;
-    }, [appointments, effectiveHolidays, academicYearStart, filterText, filterDay, filterTag, sortConfig]);
+    }, [appointments, effectiveHolidays, academicYearStart, filterText, filterDay, filterTag, filterClient, clientMap, sortConfig]);
 
     const totals = useMemo(() => {
         return {
@@ -582,13 +607,19 @@ export const ReportsView: React.FC<Props> = ({
                         <div className="bg-white border border-[#ADB9C9] p-0.5 sm:p-1 rounded-lg flex shadow-sm w-full sm:w-auto">
                             <button
                                 onClick={() => setActiveTab('classes')}
-                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors ${activeTab === 'classes' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
+                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${activeTab === 'classes' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
                             >
                                 <BookOpen size={14} /> {t.classes_tab} ({appointments.length})
                             </button>
                             <button
+                                onClick={() => setActiveTab('clients')}
+                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${activeTab === 'clients' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
+                            >
+                                <Building2 size={14} /> {t.clients_tab} ({clients.length})
+                            </button>
+                            <button
                                 onClick={() => setActiveTab('holidays')}
-                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors ${activeTab === 'holidays' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
+                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${activeTab === 'holidays' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
                             >
                                 <CalendarOff size={14} /> {t.holidays_events_tab} ({Object.keys(personalHolidays).length + events.length})
                             </button>
@@ -624,6 +655,24 @@ export const ReportsView: React.FC<Props> = ({
                                         )}
                                     </select>
                                 </div>
+
+                                {clients.length > 0 && (
+                                    <div className="hidden lg:flex relative items-center">
+                                        <Building2 size={14} className="absolute left-3 text-[#0D9488] pointer-events-none" />
+                                        <select
+                                            value={filterClient}
+                                            onChange={(e) => setFilterClient(e.target.value)}
+                                            aria-label={t.client_all_filter}
+                                            className={`pl-8 pr-3 py-2 border rounded-lg text-xs lg:text-sm font-medium shadow-sm focus:ring-2 focus:ring-[#0D9488] outline-none cursor-pointer ${filterClient !== 'all' ? 'bg-[#0D9488]/10 border-[#0D9488] text-[#0D9488]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
+                                        >
+                                            <option value="all">{t.client_all_filter}</option>
+                                            {clients.map(c => (
+                                                <option key={c.id} value={c.id}>{c.name}</option>
+                                            ))}
+                                            <option value="__none__">{t.client_unassigned_label}</option>
+                                        </select>
+                                    </div>
+                                )}
 
                                 <div className="relative flex-1 sm:flex-none">
                                     <Search className="absolute left-2.5 sm:left-3 top-1/2 transform -translate-y-1/2 text-[#ADB9C9]" size={15} />
@@ -733,7 +782,18 @@ export const ReportsView: React.FC<Props> = ({
                                                                     </div>
                                                                     <div>
                                                                         <div className="font-bold text-[#0081D5] hover:text-[#0081D5]/80 text-sm">{row.title || t.new_lesson}</div>
-                                                                        <div className="text-xs text-[#8393A7]">{row.location}</div>
+                                                                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                                                            {row.location && <span className="text-xs text-[#8393A7]">{row.location}</span>}
+                                                                            {row.clientId && clientMap.get(row.clientId) && (() => {
+                                                                                const cl = clientMap.get(row.clientId)!;
+                                                                                const isInHouse = cl.type === 'in_house';
+                                                                                return (
+                                                                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${isInHouse ? 'bg-[#0081D5]/10 text-[#0081D5]' : 'bg-[#0D9488]/10 text-[#0D9488]'}`}>
+                                                                                        <Building2 size={9} /> {cl.name}
+                                                                                    </span>
+                                                                                );
+                                                                            })()}
+                                                                        </div>
                                                                     </div>
                                                                 </div>
                                                             </td>
@@ -1506,6 +1566,21 @@ export const ReportsView: React.FC<Props> = ({
                             )}
                         </div>
                     </div>
+                )}
+
+                {/* CLIENTS TAB */}
+                {activeTab === 'clients' && (
+                    <ClientManager
+                        clients={clients}
+                        appointments={appointments}
+                        effectiveHolidays={effectiveHolidays}
+                        academicYearStart={academicYearStart}
+                        messageTemplate={messageTemplate}
+                        onUpsertClient={onUpsertClient || (() => {})}
+                        onDeleteClient={onDeleteClient || (() => {})}
+                        onShowToast={onShowToast}
+                        lang={lang}
+                    />
                 )}
 
                 {/* Floating Batch Action Bar (Classes Tab) */}

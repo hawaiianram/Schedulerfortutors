@@ -1,9 +1,10 @@
-import { AcademicYearData, Appointment, CalendarEvent, SchedulerStore } from '../types';
+import { AcademicYearData, Appointment, CalendarEvent, ClientProfile, SchedulerStore } from '../types';
 import { CONSTANTS } from '../constants';
 import { Logic } from './helpers';
 
 export const SHEET_TABS = {
     CLASSES: 'Classes',
+    CLIENTS: 'Clients',
     HOLIDAYS: 'Holidays',
     EVENTS: 'Events',
     GENERATED: 'GeneratedLessons',
@@ -31,7 +32,23 @@ const CLASSES_HEADERS = [
     'isSubstitute',
     'tags',
     'color',
-    'substituteTeachers'
+    'substituteTeachers',
+    'clientId'
+];
+
+const CLIENTS_HEADERS = [
+    'id',
+    'name',
+    'type',
+    'defaultLocation',
+    'defaultColor',
+    'language',
+    'exportNote',
+    'skipNationalHolidays',
+    'observeObon',
+    'observeSummerVacation',
+    'recurringBlackouts',
+    'oneOffBlackouts'
 ];
 
 const HOLIDAYS_HEADERS = ['year', 'date', 'label', 'type'];
@@ -79,7 +96,8 @@ const hashString = (str: string): string => {
 
 export const computeSyncFingerprint = (
     years: Record<string, AcademicYearData>,
-    messageTemplate?: string
+    messageTemplate?: string,
+    clients?: ClientProfile[]
 ): string => {
     const normalizedYears = Object.keys(years)
         .sort()
@@ -111,7 +129,8 @@ export const computeSyncFingerprint = (
                     substituteTeachers: a.substituteTeachers
                         ? Object.keys(a.substituteTeachers).sort().map(k => [k, a.substituteTeachers![k]])
                         : [],
-                    isSubstitute: Boolean(a.isSubstitute)
+                    isSubstitute: Boolean(a.isSubstitute),
+                    clientId: a.clientId || ''
                 }))
                 .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -133,8 +152,26 @@ export const computeSyncFingerprint = (
             return { yearKey, appts, holidays, events };
         });
 
+    const normalizedClients = [...(clients || [])]
+        .map(c => ({
+            id: c.id,
+            name: c.name || '',
+            type: c.type,
+            defaultLocation: c.defaultLocation || '',
+            defaultColor: c.defaultColor || '',
+            language: c.language || '',
+            exportNote: c.exportNote || '',
+            skipNationalHolidays: c.skipNationalHolidays !== false,
+            observeObon: c.observeObon !== false,
+            observeSummerVacation: Boolean(c.observeSummerVacation),
+            recurringBlackouts: [...(c.recurringBlackouts || [])].sort((a, b) => a.id.localeCompare(b.id)),
+            oneOffBlackouts: [...(c.oneOffBlackouts || [])].sort((a, b) => a.id.localeCompare(b.id))
+        }))
+        .sort((a, b) => a.id.localeCompare(b.id));
+
     const payload = JSON.stringify({
         years: normalizedYears,
+        clients: normalizedClients,
         messageTemplate: messageTemplate ?? ''
     });
     return hashString(payload);
@@ -283,6 +320,7 @@ export const createSchedulerSpreadsheet = async (
         properties: { title },
         sheets: [
             { properties: { title: SHEET_TABS.CLASSES, gridProperties: { frozenRowCount: 1 } } },
+            { properties: { title: SHEET_TABS.CLIENTS, gridProperties: { frozenRowCount: 1 } } },
             { properties: { title: SHEET_TABS.HOLIDAYS, gridProperties: { frozenRowCount: 1 } } },
             { properties: { title: SHEET_TABS.EVENTS, gridProperties: { frozenRowCount: 1 } } },
             { properties: { title: SHEET_TABS.GENERATED, gridProperties: { frozenRowCount: 1 } } },
@@ -339,21 +377,41 @@ export const buildSheetRowsFromStore = (
     messageTemplate?: string
 ): {
     classesRows: (string | number | boolean)[][];
+    clientsRows: (string | number | boolean)[][];
     holidaysRows: (string | number)[][];
     eventsRows: (string | number | boolean)[][];
     generatedRows: (string | number | boolean)[][];
     settingsRows: (string | number)[][];
     yearKeys: string[];
     classCount: number;
+    clientCount: number;
     holidayCount: number;
     eventCount: number;
     generatedCount: number;
 } => {
+    Logic.setActiveClients(store.clients || []);
     const yearKeys = scope === 'active'
         ? [String(store.activeYear)]
         : Object.keys(store.years).sort();
 
     const classesRows: (string | number | boolean)[][] = [CLASSES_HEADERS];
+    const clientsRows: (string | number | boolean)[][] = [CLIENTS_HEADERS];
+    (store.clients || []).forEach(c => {
+        clientsRows.push([
+            c.id,
+            c.name,
+            c.type,
+            c.defaultLocation || '',
+            c.defaultColor || '',
+            c.language || '',
+            c.exportNote || '',
+            c.skipNationalHolidays !== false,
+            c.observeObon !== false,
+            Boolean(c.observeSummerVacation),
+            c.recurringBlackouts && c.recurringBlackouts.length > 0 ? JSON.stringify(c.recurringBlackouts) : '',
+            c.oneOffBlackouts && c.oneOffBlackouts.length > 0 ? JSON.stringify(c.oneOffBlackouts) : ''
+        ]);
+    });
     const holidaysRows: (string | number)[][] = [HOLIDAYS_HEADERS];
     const eventsRows: (string | number | boolean)[][] = [EVENTS_HEADERS];
     const generatedRows: (string | number | boolean)[][] = [GENERATED_HEADERS];
@@ -401,7 +459,8 @@ export const buildSheetRowsFromStore = (
                 appt.color || '',
                 appt.substituteTeachers && Object.keys(appt.substituteTeachers).length > 0
                     ? JSON.stringify(appt.substituteTeachers)
-                    : ''
+                    : '',
+                appt.clientId || ''
             ]);
         });
 
@@ -487,12 +546,14 @@ export const buildSheetRowsFromStore = (
 
     return {
         classesRows,
+        clientsRows,
         holidaysRows,
         eventsRows,
         generatedRows,
         settingsRows,
         yearKeys,
         classCount,
+        clientCount: (store.clients || []).length,
         holidayCount,
         eventCount,
         generatedCount
@@ -539,7 +600,8 @@ export const pushStoreToSheet = async (
             method: 'POST',
             body: JSON.stringify({
                 ranges: [
-                    `${SHEET_TABS.CLASSES}!A:U`,
+                    `${SHEET_TABS.CLASSES}!A:V`,
+                    `${SHEET_TABS.CLIENTS}!A:L`,
                     `${SHEET_TABS.HOLIDAYS}!A:D`,
                     `${SHEET_TABS.EVENTS}!A:H`,
                     `${SHEET_TABS.GENERATED}!A:O`,
@@ -559,6 +621,7 @@ export const pushStoreToSheet = async (
                 valueInputOption: 'RAW',
                 data: [
                     { range: `${SHEET_TABS.CLASSES}!A1`, values: built.classesRows },
+                    { range: `${SHEET_TABS.CLIENTS}!A1`, values: built.clientsRows },
                     { range: `${SHEET_TABS.HOLIDAYS}!A1`, values: built.holidaysRows },
                     { range: `${SHEET_TABS.EVENTS}!A1`, values: built.eventsRows },
                     { range: `${SHEET_TABS.GENERATED}!A1`, values: built.generatedRows },
@@ -572,7 +635,7 @@ export const pushStoreToSheet = async (
         classCount: built.classCount,
         holidayCount: built.holidayCount,
         generatedCount: built.generatedCount,
-        fingerprint: computeSyncFingerprint(mergedStore.years, effectiveTemplate)
+        fingerprint: computeSyncFingerprint(mergedStore.years, effectiveTemplate, mergedStore.clients)
     };
 };
 
@@ -581,6 +644,7 @@ export const pullYearsFromSheet = async (
     accessToken: string
 ): Promise<{
     years: Record<string, AcademicYearData>;
+    clients: ClientProfile[];
     classCount: number;
     personalHolidayCount: number;
     messageTemplate?: string;
@@ -590,20 +654,23 @@ export const pullYearsFromSheet = async (
     const tabNames = new Set(meta.sheets.map(s => s.title));
     if (
         !tabNames.has(SHEET_TABS.CLASSES) &&
+        !tabNames.has(SHEET_TABS.CLIENTS) &&
         !tabNames.has(SHEET_TABS.HOLIDAYS) &&
         !tabNames.has(SHEET_TABS.EVENTS) &&
         !tabNames.has(SHEET_TABS.SETTINGS)
     ) {
         return {
             years: {},
+            clients: [],
             classCount: 0,
             personalHolidayCount: 0,
-            fingerprint: computeSyncFingerprint({}, '')
+            fingerprint: computeSyncFingerprint({}, '', [])
         };
     }
 
     const ranges: string[] = [];
-    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:U5000`);
+    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:V5000`);
+    if (tabNames.has(SHEET_TABS.CLIENTS)) ranges.push(`${SHEET_TABS.CLIENTS}!A1:L1000`);
     if (tabNames.has(SHEET_TABS.HOLIDAYS)) ranges.push(`${SHEET_TABS.HOLIDAYS}!A1:D5000`);
     if (tabNames.has(SHEET_TABS.EVENTS)) ranges.push(`${SHEET_TABS.EVENTS}!A1:H2000`);
     if (tabNames.has(SHEET_TABS.SETTINGS)) ranges.push(`${SHEET_TABS.SETTINGS}!A1:B200`);
@@ -615,6 +682,7 @@ export const pullYearsFromSheet = async (
     );
 
     const years: Record<string, AcademicYearData> = {};
+    const clients: ClientProfile[] = [];
     const ensureYear = (yearKey: string): AcademicYearData => {
         if (!years[yearKey]) {
             years[yearKey] = { appointments: [], personalHolidays: {}, events: [] };
@@ -685,11 +753,45 @@ export const pullYearsFromSheet = async (
                             return undefined;
                         }
                     })(),
-                    isSubstitute: parseBool(String(get(row, 'isSubstitute')))
+                    isSubstitute: parseBool(String(get(row, 'isSubstitute'))),
+                    clientId: String(get(row, 'clientId')).trim() || undefined
                 };
 
                 ensureYear(String(yearNum)).appointments.push(Logic.sanitizeAppointment(rawAppt));
                 classCount++;
+            });
+        } else if (rangeName.startsWith(SHEET_TABS.CLIENTS) || rangeName.startsWith(`'${SHEET_TABS.CLIENTS}'`)) {
+            const get = (row: string[], name: string) => {
+                const i = colIdx(name);
+                return i >= 0 ? (row[i] ?? '') : '';
+            };
+            rows.slice(1).forEach(row => {
+                const name = String(get(row, 'name')).trim();
+                const id = String(get(row, 'id')).trim();
+                if (!name && !id) return;
+                const parseJsonArray = (raw: string) => {
+                    if (!raw.trim()) return [];
+                    try {
+                        const parsed = JSON.parse(raw);
+                        return Array.isArray(parsed) ? parsed : [];
+                    } catch {
+                        return [];
+                    }
+                };
+                clients.push(Logic.sanitizeClientProfile({
+                    id: id || Math.random().toString(36).slice(2, 10),
+                    name: name || 'Client',
+                    type: String(get(row, 'type')).trim() === 'in_house' ? 'in_house' : 'dispatch',
+                    defaultLocation: String(get(row, 'defaultLocation')).trim(),
+                    defaultColor: String(get(row, 'defaultColor')).trim(),
+                    language: String(get(row, 'language')).trim(),
+                    exportNote: String(get(row, 'exportNote')).trim(),
+                    skipNationalHolidays: String(get(row, 'skipNationalHolidays')).trim() === '' ? true : parseBool(String(get(row, 'skipNationalHolidays'))),
+                    observeObon: String(get(row, 'observeObon')).trim() === '' ? true : parseBool(String(get(row, 'observeObon'))),
+                    observeSummerVacation: parseBool(String(get(row, 'observeSummerVacation'))),
+                    recurringBlackouts: parseJsonArray(String(get(row, 'recurringBlackouts'))),
+                    oneOffBlackouts: parseJsonArray(String(get(row, 'oneOffBlackouts')))
+                }));
             });
         } else if (rangeName.startsWith(SHEET_TABS.HOLIDAYS) || rangeName.startsWith(`'${SHEET_TABS.HOLIDAYS}'`)) {
             const get = (row: string[], name: string) => {
@@ -750,10 +852,11 @@ export const pullYearsFromSheet = async (
 
     return {
         years,
+        clients,
         classCount,
         personalHolidayCount,
         messageTemplate,
         activeYear,
-        fingerprint: computeSyncFingerprint(years, messageTemplate)
+        fingerprint: computeSyncFingerprint(years, messageTemplate, clients)
     };
 };

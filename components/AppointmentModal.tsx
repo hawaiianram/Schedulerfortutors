@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Appointment, PersonalHolidays, Language } from '../types';
+import { Appointment, PersonalHolidays, ClientProfile, Language } from '../types';
 import { Logic } from '../utils/helpers';
 import { CONSTANTS } from '../constants';
-import { X, Plus, Calculator, Trash2, Palmtree, Download, Share2, Printer, Check, FileText, Book, Settings, RotateCcw, Wand2, Tag, Palette } from 'lucide-react';
+import { X, Plus, Calculator, Trash2, Palmtree, Download, Share2, Printer, Check, FileText, Book, Settings, RotateCcw, Wand2, Tag, Palette, Building2 } from 'lucide-react';
 
 interface Props {
     appt: Appointment;
@@ -12,6 +12,7 @@ interface Props {
     onPrint: (a: Appointment) => void;
     onOpenWizard?: (a: Appointment) => void;
     availableTags?: string[];
+    clients?: ClientProfile[];
     personalHolidays: PersonalHolidays;
     academicYearStart: number;
     lang: Language;
@@ -22,7 +23,7 @@ interface Props {
 const DEFAULT_TAG_PRESETS = ['Group', 'Private', 'Kids', 'Adult', 'Online', 'Exam Prep'];
 
 export const AppointmentModal: React.FC<Props> = ({
-    appt, onSave, onClose, onDelete, onPrint, onOpenWizard, availableTags = [], personalHolidays, academicYearStart, lang, messageTemplate, onUpdateTemplate
+    appt, onSave, onClose, onDelete, onPrint, onOpenWizard, availableTags = [], clients = [], personalHolidays, academicYearStart, lang, messageTemplate, onUpdateTemplate
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
     const [formData, setFormData] = useState<Appointment>({
@@ -216,6 +217,37 @@ export const AppointmentModal: React.FC<Props> = ({
                     {/* Basic Info */}
                     <input type="text" value={formData.title} onChange={e => setFormData({ ...formData, title: e.target.value })} className="w-full border border-[#ADB9C9] rounded p-2" placeholder={t.class_title} />
                     <input type="text" value={formData.location} onChange={e => setFormData({ ...formData, location: e.target.value })} className="w-full border border-[#ADB9C9] rounded p-2" placeholder={t.loc_placeholder} />
+
+                    {/* Client / Program Assignment */}
+                    {clients.length > 0 && (
+                        <div>
+                            <label className="text-xs font-bold text-[#8393A7] flex items-center gap-1 mb-1">
+                                <Building2 size={12} /> {t.client_label}
+                            </label>
+                            <select
+                                value={formData.clientId || ''}
+                                onChange={(e) => {
+                                    const nextId = e.target.value || undefined;
+                                    const matched = nextId ? clients.find(c => c.id === nextId) : undefined;
+                                    setFormData(prev => ({
+                                        ...prev,
+                                        clientId: nextId,
+                                        location: prev.location || matched?.defaultLocation || '',
+                                        color: prev.color || matched?.defaultColor || undefined,
+                                        observeSummerVacation: matched?.observeSummerVacation ? true : prev.observeSummerVacation
+                                    }));
+                                }}
+                                className="w-full border border-[#ADB9C9] rounded p-2 text-sm bg-white text-[#374355]"
+                            >
+                                <option value="">{t.client_unassigned_label}</option>
+                                {clients.map(c => (
+                                    <option key={c.id} value={c.id}>
+                                        {c.name} ({c.type === 'in_house' ? t.client_type_in_house : t.client_type_dispatch})
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
 
                     {/* Multi-day Selector */}
                     <div>

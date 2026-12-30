@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
-import { AcademicYearData, Language, SchedulerStore } from '../types';
+import { AcademicYearData, ClientProfile, Language, SchedulerStore } from '../types';
 import { CONSTANTS } from '../constants';
 import {
     googleSignIn,
@@ -61,7 +61,7 @@ interface Props {
     onApplyPulledData: (
         years: Record<string, AcademicYearData>,
         scope: 'all' | 'active',
-        opts?: { messageTemplate?: string; activeYear?: number; hash?: string }
+        opts?: { messageTemplate?: string; activeYear?: number; hash?: string; clients?: ClientProfile[] }
     ) => void;
     onRunTwoWaySync: () => Promise<void>;
     onMarkSynced: (hash: string) => void;
@@ -86,6 +86,7 @@ type ConfirmState =
         personalHolidayCount: number;
         messageTemplate?: string;
         activeYear?: number;
+        clients?: ClientProfile[];
         fingerprint: string;
     }
     | {
@@ -290,6 +291,7 @@ export const GoogleSheetsModal: React.FC<Props> = ({
                     : pulled.personalHolidayCount,
                 messageTemplate: pulled.messageTemplate,
                 activeYear: pulled.activeYear,
+                clients: pulled.clients,
                 fingerprint: pulled.fingerprint
             });
         } catch (err) {
@@ -341,6 +343,7 @@ export const GoogleSheetsModal: React.FC<Props> = ({
                 onApplyPulledData(action.years, action.scope, {
                     messageTemplate: action.messageTemplate,
                     activeYear: action.activeYear,
+                    clients: action.clients,
                     hash: action.fingerprint
                 });
                 const nowIso = new Date().toLocaleString(lang === 'ja' ? 'ja-JP' : 'en-US');

@@ -5,7 +5,8 @@ import {
     Language,
     SchedulerStore,
     AcademicYearData,
-    CalendarEvent
+    CalendarEvent,
+    ClientProfile
 } from './types';
 import { CONSTANTS } from './constants';
 import { Logic } from './utils/helpers';
@@ -122,7 +123,10 @@ const loadInitialStore = (): SchedulerStore => {
                 const activeYear = typeof parsed.activeYear === 'number' && cleanedYears[String(parsed.activeYear)]
                     ? parsed.activeYear
                     : CONSTANTS.DEFAULT_ACADEMIC_YEAR;
-                return { version: 'v4', activeYear, years: cleanedYears };
+                const cleanedClients: ClientProfile[] = Array.isArray(parsed.clients)
+                    ? parsed.clients.map(Logic.sanitizeClientProfile).filter(c => c.name)
+                    : [];
+                return { version: 'v4', activeYear, years: cleanedYears, clients: cleanedClients };
             }
         }
     } catch {
@@ -155,7 +159,8 @@ const loadInitialStore = (): SchedulerStore => {
                 appointments: [],
                 personalHolidays: Logic.getDefaultPersonalHolidays(2027, { includeObon: true, includeWinter: true })
             }
-        }
+        },
+        clients: []
     };
 };
 
@@ -342,6 +347,7 @@ export default function App() {
     });
     const [wizardTargetAppt, setWizardTargetAppt] = useState<Appointment | null>(null);
     const [plannerMode, setPlannerMode] = useState<'template' | 'weekByWeek'>('template');
+    const [weekPattern, setWeekPattern] = useState<'all' | 'weekA' | 'weekB'>('all');
     const [selectedWeekIndex, setSelectedWeekIndex] = useState(0);
     const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
     const [weeklySearch, setWeeklySearch] = useState('');
@@ -487,7 +493,7 @@ export default function App() {
     const handleApplyPulledData = (
         years: Record<string, AcademicYearData>,
         scope: 'all' | 'active',
-        opts?: { messageTemplate?: string; activeYear?: number; hash?: string }
+        opts?: { messageTemplate?: string; activeYear?: number; hash?: string; clients?: ClientProfile[] }
     ) => {
         skipNextAutoPushRef.current = true;
         setStore(prev => {
@@ -503,7 +509,10 @@ export default function App() {
                             personalHolidays: { ...pulledActive.personalHolidays },
                             events: (pulledActive.events || []).map(Logic.sanitizeCalendarEvent).filter(ev => ev.startDate)
                         }
-                    }
+                    },
+                    clients: Array.isArray(opts?.clients) && opts.clients.length > 0
+                        ? opts.clients.map(Logic.sanitizeClientProfile).filter(c => c.name)
+                        : prev.clients
                 };
             }
 
@@ -527,7 +536,10 @@ export default function App() {
             return {
                 version: 'v4',
                 activeYear: nextActiveYear,
-                years: cleanedYears
+                years: cleanedYears,
+                clients: Array.isArray(opts?.clients)
+                    ? opts.clients.map(Logic.sanitizeClientProfile).filter(c => c.name)
+                    : (prev.clients || [])
             };
         });
 
@@ -557,7 +569,7 @@ export default function App() {
             const currentStore = storeRef.current;
             const currentTemplate = templateRef.current;
 
-            const localHash = computeSyncFingerprint(currentStore.years, currentTemplate);
+            const localHash = computeSyncFingerprint(currentStore.years, currentTemplate, currentStore.clients || []);
             const remoteHash = pulled.fingerprint;
             const baseHash = currentLink.lastSyncedHash;
             const remoteHasData = pulled.classCount > 0 || pulled.personalHolidayCount > 0 || pulled.messageTemplate !== undefined;
@@ -604,6 +616,7 @@ export default function App() {
                 handleApplyPulledData(pulled.years, 'all', {
                     messageTemplate: pulled.messageTemplate,
                     activeYear: pulled.activeYear,
+                    clients: pulled.clients,
                     hash: remoteHash
                 });
                 markDone(remoteHash);
@@ -700,10 +713,13 @@ export default function App() {
     const appointments = activeYearData.appointments;
     const personalHolidays = activeYearData.personalHolidays;
     const events = activeYearData.events || [];
-    const effectiveHolidays = useMemo(
-        () => Logic.getEffectiveHolidays(personalHolidays, events),
-        [personalHolidays, events]
-    );
+    const clients = useMemo(() => store.clients || [], [store.clients]);
+    const effectiveHolidays = useMemo(() => {
+        // Keep the global client blackout rules engine synchronized before any child view calculates lesson dates
+        Logic.setActiveClients(clients);
+        // Return a fresh object reference whenever clients changes so dependent memos recompute immediately
+        return { ...Logic.getEffectiveHolidays(personalHolidays, events) };
+    }, [personalHolidays, events, clients]);
 
     useEffect(() => {
         setWeeklySearch('');
@@ -1059,37 +1075,68 @@ export default function App() {
         );
     };
 
+    const frequenciesCanOverlap = (freqA: string, freqB: string): boolean => {
+        if (freqA === '1st_3rd' && freqB === '2nd_4th') return false;
+        if (freqA === '2nd_4th' && freqB === '1st_3rd') return false;
+        if (freqA === 'Monthly' && freqB === '2nd_4th') return false;
+        if (freqA === '2nd_4th' && freqB === 'Monthly') return false;
+        return true;
+    };
+
+    const getDayConflictSet = (dayAppts: Appointment[], dayIdx: number): Set<string> => {
+        const conflictIds = new Set<string>();
+        const active = dayAppts.filter(a => !a.isSubstitute);
+        for (let i = 0; i < active.length; i++) {
+            const a = active[i];
+            const aStart = a.startHour * 60 + a.startMinute;
+            const aEnd = aStart + a.durationMinutes;
+            const aFreq = (a.dayFrequencies && a.dayFrequencies[dayIdx]) || a.frequency || 'Weekly';
+            for (let j = i + 1; j < active.length; j++) {
+                const b = active[j];
+                const bStart = b.startHour * 60 + b.startMinute;
+                const bEnd = bStart + b.durationMinutes;
+                if (aStart < bEnd && bStart < aEnd) {
+                    const bFreq = (b.dayFrequencies && b.dayFrequencies[dayIdx]) || b.frequency || 'Weekly';
+                    if (frequenciesCanOverlap(aFreq, bFreq)) {
+                        conflictIds.add(a.id);
+                        conflictIds.add(b.id);
+                    }
+                }
+            }
+        }
+        return conflictIds;
+    };
+
     const filteredByDay = useMemo(() => {
         const buckets: Appointment[][] = Array.from({ length: 7 }, () => []);
         filteredWeeklyAppointments.forEach(a => {
             (a.daysOfWeek || []).forEach(d => {
-                if (d >= 0 && d < 7) buckets[d].push(a);
+                if (d < 0 || d >= 7) return;
+                const dayFreq = (a.dayFrequencies && a.dayFrequencies[d]) || a.frequency || 'Weekly';
+                if (weekPattern === 'weekA' && dayFreq === '2nd_4th') return;
+                if (weekPattern === 'weekB' && (dayFreq === '1st_3rd' || dayFreq === 'Monthly')) return;
+                buckets[d].push(a);
             });
         });
         return buckets;
-    }, [filteredWeeklyAppointments]);
+    }, [filteredWeeklyAppointments, weekPattern]);
 
     const dayLayouts = useMemo(() => {
         return filteredByDay.map(dayAppts => Logic.calculateLayout(dayAppts));
     }, [filteredByDay]);
 
+    const dayConflictIds = useMemo(() => {
+        return filteredByDay.map((dayAppts, dayIdx) => getDayConflictSet(dayAppts, dayIdx));
+    }, [filteredByDay]);
+
     const hasConflict = useMemo(() => {
-        const byId = new Map<string, Appointment>();
         const byDay: Appointment[][] = Array.from({ length: 7 }, () => []);
         appointments.forEach(a => {
-            byId.set(a.id, a);
             (a.daysOfWeek || []).forEach(d => {
                 if (d >= 0 && d < 7) byDay[d].push(a);
             });
         });
-        return byDay.some(dayAppts => {
-            if (dayAppts.length < 2) return false;
-            const layout = Logic.calculateLayout(dayAppts);
-            for (const [id, val] of layout.entries()) {
-                if (val.total > 1 && !byId.get(id)?.isSubstitute) return true;
-            }
-            return false;
-        });
+        return byDay.some((dayAppts, dayIdx) => getDayConflictSet(dayAppts, dayIdx).size > 0);
     }, [appointments]);
 
     const handleJumpToFirstConflict = () => {
@@ -1190,6 +1237,7 @@ export default function App() {
             version: 'v4',
             activeYear: store.activeYear,
             years: store.years,
+            clients: store.clients || [],
             messageTemplate,
             date: new Date().toISOString()
         };
@@ -1234,7 +1282,10 @@ export default function App() {
                     setStore({
                         version: 'v4',
                         activeYear: nextActiveYear,
-                        years: nextYears
+                        years: nextYears,
+                        clients: Array.isArray(data.clients)
+                            ? data.clients.map(Logic.sanitizeClientProfile).filter((c: ClientProfile) => c.name)
+                            : []
                     });
                     if (typeof data.messageTemplate === 'string') {
                         setMessageTemplate(Logic.migrateTemplate(data.messageTemplate));
@@ -1270,6 +1321,67 @@ export default function App() {
         }));
         setIsClearModalOpen(false);
     };
+
+    const handleUpsertClient = useCallback((client: ClientProfile, assignedClassIds: string[]) => {
+        const cleanClient = Logic.sanitizeClientProfile(client);
+        const assignedSet = new Set(assignedClassIds);
+        setStore(prev => {
+            const existing = prev.clients || [];
+            const exists = existing.some(c => c.id === cleanClient.id);
+            const nextClients = exists
+                ? existing.map(c => (c.id === cleanClient.id ? cleanClient : c))
+                : [...existing, cleanClient];
+
+            const yearKey = String(prev.activeYear);
+            const yearData = prev.years[yearKey] || { appointments: [], personalHolidays: {}, events: [] };
+            const nextAppts = yearData.appointments.map(a => {
+                if (assignedSet.has(a.id)) {
+                    return a.clientId === cleanClient.id ? a : { ...a, clientId: cleanClient.id };
+                }
+                if (a.clientId === cleanClient.id) {
+                    const copy = { ...a };
+                    delete copy.clientId;
+                    return copy;
+                }
+                return a;
+            });
+
+            return {
+                ...prev,
+                clients: nextClients,
+                years: {
+                    ...prev.years,
+                    [yearKey]: {
+                        ...yearData,
+                        appointments: nextAppts
+                    }
+                }
+            };
+        });
+    }, []);
+
+    const handleDeleteClient = useCallback((clientId: string) => {
+        setStore(prev => {
+            const nextClients = (prev.clients || []).filter(c => c.id !== clientId);
+            const nextYears: Record<string, AcademicYearData> = {};
+            Object.entries(prev.years).forEach(([yearKey, yearData]) => {
+                nextYears[yearKey] = {
+                    ...yearData,
+                    appointments: yearData.appointments.map(a => {
+                        if (a.clientId !== clientId) return a;
+                        const copy = { ...a };
+                        delete copy.clientId;
+                        return copy;
+                    })
+                };
+            });
+            return {
+                ...prev,
+                clients: nextClients,
+                years: nextYears
+            };
+        });
+    }, []);
 
     const t = CONSTANTS.TRANSLATIONS[lang];
 
@@ -1352,6 +1464,33 @@ export default function App() {
                                     <CalendarRange size={13} /> {t.week_by_week}
                                 </button>
                             </div>
+
+                            {plannerMode === 'template' && (
+                                <div className="flex items-center bg-[#EBEFF3] p-0.5 rounded-lg border border-[#ADB9C9]/60">
+                                    <button
+                                        onClick={() => setWeekPattern('all')}
+                                        className={`px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors whitespace-nowrap ${weekPattern === 'all' ? 'bg-white shadow-sm text-[#374355]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                    >
+                                        {t.week_pattern_all}
+                                    </button>
+                                    <button
+                                        onClick={() => setWeekPattern('weekA')}
+                                        title={t.week_pattern_a}
+                                        className={`px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors whitespace-nowrap ${weekPattern === 'weekA' ? 'bg-indigo-600 shadow-sm text-white' : 'text-indigo-700 hover:bg-indigo-100/70'}`}
+                                    >
+                                        <span className="hidden md:inline">{t.week_pattern_a}</span>
+                                        <span className="md:hidden">A (1·3)</span>
+                                    </button>
+                                    <button
+                                        onClick={() => setWeekPattern('weekB')}
+                                        title={t.week_pattern_b}
+                                        className={`px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors whitespace-nowrap ${weekPattern === 'weekB' ? 'bg-amber-600 shadow-sm text-white' : 'text-amber-700 hover:bg-amber-100/70'}`}
+                                    >
+                                        <span className="hidden md:inline">{t.week_pattern_b}</span>
+                                        <span className="md:hidden">B (2·4)</span>
+                                    </button>
+                                </div>
+                            )}
 
                             {appointments.length > 0 && (
                                 <div className="hidden sm:flex flex-wrap items-center gap-1.5">
@@ -1454,7 +1593,7 @@ export default function App() {
                                 </div>
                             )}
 
-                            <div className="flex min-w-[680px] sm:min-w-[840px] lg:min-w-[1000px] pb-20">
+                            <div className="flex min-w-[620px] sm:min-w-[780px] lg:min-w-[920px] pb-20">
                                 <div className="w-11 sm:w-14 lg:w-16 flex-shrink-0 bg-white border-r border-[#ADB9C9] sticky left-0 z-20">
                                     <div className="h-10 border-b border-[#ADB9C9] bg-[#EBEFF3] sticky top-0 z-30 box-border"></div>
                                     {Array.from({ length: CONSTANTS.END_HOUR - CONSTANTS.START_HOUR }).map((_, i) => (
@@ -1477,6 +1616,8 @@ export default function App() {
                                         dayIndex={dayIndex}
                                         appointments={filteredByDay[dayIndex]}
                                         dayLayout={dayLayouts[dayIndex]}
+                                        conflictingIds={dayConflictIds[dayIndex]}
+                                        weekPattern={weekPattern}
                                         onDragDrop={handleDragDrop}
                                         onSlotClick={handleSlotClick}
                                         onEditAppt={handleOpenEditAppt}
@@ -1543,6 +1684,10 @@ export default function App() {
                         onDeleteHolidays={handleDeleteHolidays}
                         onUpsertEvent={handleUpsertEvent}
                         onDeleteEvent={handleDeleteEvent}
+                        clients={clients}
+                        onUpsertClient={handleUpsertClient}
+                        onDeleteClient={handleDeleteClient}
+                        onShowToast={showToast}
                         onPrintGroup={(appts) => setPrintingAppts(appts)}
                         onOpenWizard={() => openWizard(null)}
                         lang={lang}
@@ -1562,6 +1707,7 @@ export default function App() {
                         personalHolidays={effectiveHolidays}
                         academicYearStart={activeYear}
                         availableTags={allTags}
+                        clients={clients}
                         lang={lang}
                         messageTemplate={messageTemplate}
                         onUpdateTemplate={setMessageTemplate}

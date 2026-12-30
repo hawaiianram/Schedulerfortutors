@@ -4,6 +4,10 @@ import {
     DayLayoutMap,
     PersonalHolidays,
     AnnualDate,
+    ClientProfile,
+    ClientType,
+    RecurringBlackout,
+    OneOffBlackout,
     Language,
     AutoScheduleParams,
     AutoScheduleCandidate,
@@ -100,7 +104,22 @@ const getJapaneseHolidaysForCalendarYear = (year: number): Record<string, string
     return holidays;
 };
 
+// Module-level active client registry kept in sync by App.tsx so all date/export helpers
+// automatically honor client-specific blackout rules without altering every call signature.
+let activeClientsMap = new Map<string, ClientProfile>();
+
 export const Logic = {
+    setActiveClients: (clients: ClientProfile[]) => {
+        const next = new Map<string, ClientProfile>();
+        (clients || []).forEach(c => {
+            if (c && c.id) next.set(c.id, c);
+        });
+        activeClientsMap = next;
+    },
+
+    getActiveClientById: (clientId?: string): ClientProfile | undefined => {
+        return clientId ? activeClientsMap.get(clientId) : undefined;
+    },
     formatAcademicYear: (startYear: number) => `${startYear}-${startYear + 1}`,
 
     formatAcademicYearHeader: (startYear: number, lang: Language) => {
@@ -221,6 +240,7 @@ export const Logic = {
             }
             : {}),
         isSubstitute: Boolean(raw.isSubstitute),
+        ...(typeof raw.clientId === 'string' && raw.clientId.trim() !== '' ? { clientId: raw.clientId.trim() } : {}),
     }),
 
     rolloverAppointment: (
@@ -247,7 +267,115 @@ export const Logic = {
         additionalDates: [],
         substituteDates: [],
         isSubstitute: Boolean(appt.isSubstitute),
+        ...(appt.clientId ? { clientId: appt.clientId } : {}),
     }),
+
+    sanitizeClientProfile: (raw: any): ClientProfile => {
+        const type: ClientType = raw?.type === 'in_house' ? 'in_house' : 'dispatch';
+        const clamp = (n: unknown, min: number, max: number, fallback: number) => {
+            const parsed = Number(n);
+            return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.floor(parsed))) : fallback;
+        };
+        const recurringBlackouts: RecurringBlackout[] = Array.isArray(raw?.recurringBlackouts)
+            ? raw.recurringBlackouts
+                .filter((b: any) => b && typeof b === 'object')
+                .map((b: any) => ({
+                    id: typeof b.id === 'string' && b.id.trim() ? b.id.trim() : Math.random().toString(36).slice(2, 10),
+                    label: typeof b.label === 'string' && b.label.trim() ? b.label.trim() : 'No Lessons',
+                    startMonth: clamp(b.startMonth, 1, 12, 8),
+                    startDay: clamp(b.startDay, 1, 31, 1),
+                    endMonth: clamp(b.endMonth, 1, 12, 8),
+                    endDay: clamp(b.endDay, 1, 31, 31)
+                }))
+            : [];
+        const oneOffBlackouts: OneOffBlackout[] = Array.isArray(raw?.oneOffBlackouts)
+            ? raw.oneOffBlackouts
+                .filter((b: any) => b && typeof b.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.startDate.trim()))
+                .map((b: any) => {
+                    const startDate = b.startDate.trim();
+                    const rawEnd = typeof b.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.endDate.trim())
+                        ? b.endDate.trim()
+                        : startDate;
+                    return {
+                        id: typeof b.id === 'string' && b.id.trim() ? b.id.trim() : Math.random().toString(36).slice(2, 10),
+                        label: typeof b.label === 'string' && b.label.trim() ? b.label.trim() : 'No Lessons',
+                        startDate,
+                        endDate: rawEnd < startDate ? startDate : rawEnd
+                    };
+                })
+            : [];
+
+        return {
+            id: typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim() : Math.random().toString(36).slice(2, 10),
+            name: typeof raw?.name === 'string' ? raw.name.trim() : '',
+            type,
+            ...(typeof raw?.defaultLocation === 'string' && raw.defaultLocation.trim() ? { defaultLocation: raw.defaultLocation.trim() } : {}),
+            ...(typeof raw?.defaultColor === 'string' && CONSTANTS.COLORS.some(c => c.name === raw.defaultColor) ? { defaultColor: raw.defaultColor } : {}),
+            ...(raw?.language === 'en' || raw?.language === 'ja' ? { language: raw.language } : {}),
+            ...(typeof raw?.exportNote === 'string' && raw.exportNote.trim() ? { exportNote: raw.exportNote.trim() } : {}),
+            skipNationalHolidays: raw?.skipNationalHolidays !== false,
+            observeObon: raw?.observeObon !== false,
+            observeSummerVacation: Boolean(raw?.observeSummerVacation),
+            recurringBlackouts,
+            ...(oneOffBlackouts.length > 0 ? { oneOffBlackouts } : {})
+        };
+    },
+
+    // Resolves a month/day recurring rule inside Japanese Academic Year (Apr startYear .. Mar startYear+1)
+    isDateInRecurringBlackout: (rule: RecurringBlackout, month1: number, day: number): boolean => {
+        const md = month1 * 100 + day;
+        const startMD = rule.startMonth * 100 + rule.startDay;
+        const endMD = rule.endMonth * 100 + rule.endDay;
+        if (startMD <= endMD) {
+            return md >= startMD && md <= endMD;
+        }
+        // Wraps across New Year (e.g., Dec 20 .. Jan 10)
+        return md >= startMD || md <= endMD;
+    },
+
+    isDateInClientBlackouts: (client: ClientProfile, dateStr: string): boolean => {
+        const month1 = Number(dateStr.slice(5, 7));
+        const day = Number(dateStr.slice(8, 10));
+        if ((client.recurringBlackouts || []).some(r => Logic.isDateInRecurringBlackout(r, month1, day))) {
+            return true;
+        }
+        if ((client.oneOffBlackouts || []).some(b => dateStr >= b.startDate && dateStr <= b.endDate)) {
+            return true;
+        }
+        return false;
+    },
+
+    formatRecurringBlackoutRange: (rule: RecurringBlackout): string => {
+        if (rule.startMonth === rule.endMonth && rule.startDay === rule.endDay) {
+            return `${rule.startMonth}/${rule.startDay}`;
+        }
+        return `${rule.startMonth}/${rule.startDay}–${rule.endMonth}/${rule.endDay}`;
+    },
+
+    getClientBlackoutMap: (client: ClientProfile, academicYearStart: number): PersonalHolidays => {
+        const map: PersonalHolidays = {};
+        const start = new Date(academicYearStart, 3, 1);
+        const end = new Date(academicYearStart + 1, 2, 31);
+        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+            const dateStr = Logic.formatDateStr(d);
+            const m1 = d.getMonth() + 1;
+            const day = d.getDate();
+            const matchedRecurring = (client.recurringBlackouts || []).find(r =>
+                Logic.isDateInRecurringBlackout(r, m1, day)
+            );
+            if (matchedRecurring) {
+                map[dateStr] = matchedRecurring.label;
+                continue;
+            }
+            const matchedOneOff = (client.oneOffBlackouts || []).find(b =>
+                dateStr >= b.startDate && dateStr <= b.endDate
+            );
+            if (matchedOneOff) {
+                map[dateStr] = matchedOneOff.label;
+            }
+        }
+        return map;
+    },
 
     sanitizeCalendarEvent: (raw: any): CalendarEvent => {
         const startDate = typeof raw?.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.startDate.trim())
@@ -406,9 +534,18 @@ export const Logic = {
         if (!appt.daysOfWeek || !appt.daysOfWeek.includes(dayOfWeek)) return false;
 
         const nationalHolidays = Logic.getAcademicYearHolidays(academicYearStart);
-        if (nationalHolidays[dateStr] || personalHolidays[dateStr]) return false;
-        if (Logic.isObon(month, dateNum)) return false;
-        if (appt.observeSummerVacation && Logic.isSummerVacation(month, dateNum)) return false;
+        const client = appt.clientId ? activeClientsMap.get(appt.clientId) : undefined;
+        if (client) {
+            if (client.skipNationalHolidays !== false && nationalHolidays[dateStr]) return false;
+            if (personalHolidays[dateStr]) return false;
+            if (client.observeObon !== false && Logic.isObon(month, dateNum)) return false;
+            if ((appt.observeSummerVacation || client.observeSummerVacation) && Logic.isSummerVacation(month, dateNum)) return false;
+            if (Logic.isDateInClientBlackouts(client, dateStr)) return false;
+        } else {
+            if (nationalHolidays[dateStr] || personalHolidays[dateStr]) return false;
+            if (Logic.isObon(month, dateNum)) return false;
+            if (appt.observeSummerVacation && Logic.isSummerVacation(month, dateNum)) return false;
+        }
 
         const frequency = (appt.dayFrequencies && appt.dayFrequencies[dayOfWeek])
             ? appt.dayFrequencies[dayOfWeek]
