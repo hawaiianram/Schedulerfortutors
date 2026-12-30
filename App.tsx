@@ -754,22 +754,32 @@ export default function App() {
         setIsWizardOpen(true);
     };
 
-    const handleWizardApply = (appt: Appointment, jumpToDate?: string) => {
-        const cleanAppt = Logic.sanitizeAppointment(appt);
+    const handleWizardApplyBatch = (appts: Appointment[], jumpToDate?: string) => {
+        if (appts.length === 0) return;
+        const cleanList = appts.map(a => Logic.sanitizeAppointment(a));
+        const cleanById = new Map(cleanList.map(a => [a.id, a]));
+
         updateActiveYearData(prev => {
-            const exists = prev.appointments.some(a => a.id === cleanAppt.id);
+            const existingIds = new Set(prev.appointments.map(a => a.id));
+            const updated = prev.appointments.map(a => cleanById.get(a.id) || a);
+            const added = cleanList.filter(a => !existingIds.has(a.id));
             return {
                 ...prev,
-                appointments: exists
-                    ? prev.appointments.map(a => a.id === cleanAppt.id ? cleanAppt : a)
-                    : [...prev.appointments, cleanAppt]
+                appointments: [...updated, ...added]
             };
         });
         setIsWizardOpen(false);
         setWizardTargetAppt(null);
 
-        const count = Logic.getAnnualLessonDates(cleanAppt, effectiveHolidays, activeYear).length;
-        showToast(`${CONSTANTS.TRANSLATIONS[lang].wizard_applied_toast} ${cleanAppt.title} (${count}/${cleanAppt.targetLessons})`);
+        if (cleanList.length === 1) {
+            const only = cleanList[0];
+            const count = Logic.getAnnualLessonDates(only, effectiveHolidays, activeYear).length;
+            showToast(`${CONSTANTS.TRANSLATIONS[lang].wizard_applied_toast} ${only.title} (${count}/${only.targetLessons})`);
+        } else {
+            const first = cleanList[0];
+            const count = Logic.getAnnualLessonDates(first, effectiveHolidays, activeYear).length;
+            showToast(`${CONSTANTS.TRANSLATIONS[lang].wizard_applied_toast} ${cleanList.length} ${CONSTANTS.TRANSLATIONS[lang].wizard_series_badge} (${count}/${first.targetLessons})`);
+        }
 
         if (jumpToDate) {
             const weeks = Logic.getAcademicYearWeeks(activeYear);
@@ -777,6 +787,10 @@ export default function App() {
             setPlannerMode('weekByWeek');
             setCurrentView('Planner');
         }
+    };
+
+    const handleWizardApply = (appt: Appointment, jumpToDate?: string) => {
+        handleWizardApplyBatch([appt], jumpToDate);
     };
 
     const availableYears = useMemo(() => {
@@ -1779,6 +1793,7 @@ export default function App() {
                         academicYearStart={activeYear}
                         initialAppt={wizardTargetAppt}
                         onApply={handleWizardApply}
+                        onApplyBatch={handleWizardApplyBatch}
                         onClose={() => { setIsWizardOpen(false); setWizardTargetAppt(null); }}
                         lang={lang}
                     />

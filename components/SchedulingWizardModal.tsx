@@ -23,7 +23,9 @@ import {
     Palmtree,
     ShieldCheck,
     ExternalLink,
-    Building2
+    Building2,
+    MapPin,
+    Layers
 } from 'lucide-react';
 import { MiniCalendarDatePicker } from './MiniCalendarDatePicker';
 import { WeeksOfMonthPicker } from './WeeksOfMonthPicker';
@@ -35,6 +37,7 @@ interface Props {
     academicYearStart: number;
     initialAppt?: Appointment | null;
     onApply: (appt: Appointment, jumpToDate?: string) => void;
+    onApplyBatch?: (appts: Appointment[], jumpToDate?: string) => void;
     onClose: () => void;
     lang: Language;
 }
@@ -46,6 +49,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
     academicYearStart,
     initialAppt,
     onApply,
+    onApplyBatch,
     onClose,
     lang
 }) => {
@@ -89,18 +93,74 @@ export const SchedulingWizardModal: React.FC<Props> = ({
     const [selectedExistingId, setSelectedExistingId] = useState<string>(
         isInitialExisting && initialAppt ? initialAppt.id : (appointments[0]?.id || '')
     );
-    const [params, setParams] = useState<AutoScheduleParams>(() => buildParamsFromAppt(initialAppt));
+    const [keepSeriesTogether, setKeepSeriesTogether] = useState(true);
+    const [selectedSeriesIds, setSelectedSeriesIds] = useState<Set<string>>(() => {
+        const anchor = isInitialExisting && initialAppt ? initialAppt : undefined;
+        if (!anchor) return new Set();
+        return new Set(Logic.findSameLocationSeries(anchor, appointments).map(a => a.id));
+    });
+    const [params, setParams] = useState<AutoScheduleParams>(() => {
+        const base = buildParamsFromAppt(initialAppt);
+        if (isInitialExisting && initialAppt) {
+            const series = Logic.findSameLocationSeries(initialAppt, appointments);
+            if (series.length > 1) {
+                const linkedClients = series
+                    .map(a => (a.clientId ? clients.find(c => c.id === a.clientId) : undefined))
+                    .filter((c): c is ClientProfile => Boolean(c));
+                if (linkedClients.length > 0) {
+                    base.skipObon = linkedClients.some(c => c.observeObon !== false);
+                    base.observeSummerVacation = base.observeSummerVacation || linkedClients.some(c => Boolean(c.observeSummerVacation));
+                }
+            }
+        }
+        return base;
+    });
     const [selectedDates, setSelectedDates] = useState<Set<string>>(new Set());
+
+    const anchorAppt = useMemo(
+        () => (mode === 'existing' ? appointments.find(a => a.id === selectedExistingId) : undefined),
+        [mode, appointments, selectedExistingId]
+    );
+
+    const sameLocationSeries = useMemo(
+        () => (anchorAppt ? Logic.findSameLocationSeries(anchorAppt, appointments) : []),
+        [anchorAppt, appointments]
+    );
+
+    const includedSeriesAppts = useMemo(() => {
+        if (mode !== 'existing' || !anchorAppt) return [];
+        if (!keepSeriesTogether || sameLocationSeries.length <= 1) return [anchorAppt];
+        const chosen = sameLocationSeries.filter(a => a.id === anchorAppt.id || selectedSeriesIds.has(a.id));
+        return chosen.length > 0 ? chosen : [anchorAppt];
+    }, [mode, anchorAppt, keepSeriesTogether, sameLocationSeries, selectedSeriesIds]);
+
+    const isSeriesActive = mode === 'existing' && keepSeriesTogether && includedSeriesAppts.length > 1;
+
+    const applyAnchorSelection = (target: Appointment) => {
+        const series = Logic.findSameLocationSeries(target, appointments);
+        setSelectedExistingId(target.id);
+        setSelectedSeriesIds(new Set(series.map(a => a.id)));
+        setKeepSeriesTogether(true);
+        const nextParams = buildParamsFromAppt(target);
+        if (series.length > 1) {
+            const linkedClients = series
+                .map(a => (a.clientId ? clients.find(c => c.id === a.clientId) : undefined))
+                .filter((c): c is ClientProfile => Boolean(c));
+            if (linkedClients.length > 0) {
+                nextParams.skipObon = linkedClients.some(c => c.observeObon !== false);
+                nextParams.observeSummerVacation = nextParams.observeSummerVacation || linkedClients.some(c => Boolean(c.observeSummerVacation));
+            }
+        }
+        setParams(nextParams);
+    };
 
     const handleModeChange = (nextMode: 'new' | 'existing') => {
         setMode(nextMode);
         if (nextMode === 'existing') {
             const target = appointments.find(a => a.id === selectedExistingId) || appointments[0];
-            if (target) {
-                setSelectedExistingId(target.id);
-                setParams(buildParamsFromAppt(target));
-            }
+            if (target) applyAnchorSelection(target);
         } else {
+            setSelectedSeriesIds(new Set());
             setParams(prev => ({
                 ...prev,
                 existingId: undefined,
@@ -112,11 +172,18 @@ export const SchedulingWizardModal: React.FC<Props> = ({
     };
 
     const handleExistingSelect = (id: string) => {
-        setSelectedExistingId(id);
         const found = appointments.find(a => a.id === id);
-        if (found) {
-            setParams(buildParamsFromAppt(found));
-        }
+        if (found) applyAnchorSelection(found);
+    };
+
+    const toggleSeriesMember = (id: string) => {
+        if (anchorAppt && id === anchorAppt.id) return;
+        setSelectedSeriesIds(prev => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
     };
 
     const toggleDay = (dayIdx: number) => {
@@ -135,16 +202,45 @@ export const SchedulingWizardModal: React.FC<Props> = ({
         [params.clientId, clients]
     );
 
+    const seriesClients = useMemo(() => {
+        if (!isSeriesActive) return selectedClient ? [selectedClient] : [];
+        const map = new Map<string, ClientProfile>();
+        includedSeriesAppts.forEach(a => {
+            if (!a.clientId) return;
+            const c = clients.find(item => item.id === a.clientId);
+            if (c) map.set(c.id, c);
+        });
+        return Array.from(map.values());
+    }, [isSeriesActive, includedSeriesAppts, clients, selectedClient]);
+
     const selectedClientBlackoutSummary = useMemo(() => {
-        if (!selectedClient) return null;
-        const ruleCount = (selectedClient.recurringBlackouts || []).length + (selectedClient.oneOffBlackouts || []).length;
-        const dayCount = Object.keys(Logic.getClientBlackoutMap(selectedClient, academicYearStart)).length;
-        return { ruleCount, dayCount };
-    }, [selectedClient, academicYearStart]);
+        if (seriesClients.length === 0) return null;
+        const daySet = new Set<string>();
+        let ruleCount = 0;
+        seriesClients.forEach(c => {
+            ruleCount += (c.recurringBlackouts || []).length + (c.oneOffBlackouts || []).length;
+            Object.keys(Logic.getClientBlackoutMap(c, academicYearStart)).forEach(d => daySet.add(d));
+        });
+        return { ruleCount, dayCount: daySet.size };
+    }, [seriesClients, academicYearStart]);
+
+    const effectiveParams: AutoScheduleParams = useMemo(() => {
+        if (!isSeriesActive) return params;
+        return {
+            ...params,
+            seriesSlots: includedSeriesAppts.map(a => ({
+                id: a.id,
+                startHour: a.startHour,
+                startMinute: a.startMinute,
+                durationMinutes: a.durationMinutes,
+                clientId: a.clientId
+            }))
+        };
+    }, [isSeriesActive, includedSeriesAppts, params]);
 
     const result = useMemo(() => {
-        return Logic.autoScheduleLessons(params, appointments, personalHolidays, academicYearStart);
-    }, [params, appointments, personalHolidays, academicYearStart, clients]);
+        return Logic.autoScheduleLessons(effectiveParams, appointments, personalHolidays, academicYearStart);
+    }, [effectiveParams, appointments, personalHolidays, academicYearStart, clients]);
 
     const handleGoToPreview = () => {
         setSelectedDates(new Set(result.defaultSelectedDates));
@@ -192,6 +288,47 @@ export const SchedulingWizardModal: React.FC<Props> = ({
     }, [result.allCandidates, lang]);
 
     const handleApply = (jumpToFirstConflict: boolean = false) => {
+        const sortedSelected = Array.from(selectedDates).sort();
+        const jumpDate = jumpToFirstConflict && selectedConflicts.length > 0
+            ? selectedConflicts[0].dateStr
+            : undefined;
+
+        if (isSeriesActive && includedSeriesAppts.length > 1) {
+            const finalAppts: Appointment[] = includedSeriesAppts.map(existingAppt => {
+                const linkedClient = existingAppt.clientId ? clients.find(c => c.id === existingAppt.clientId) : undefined;
+                const baseAppt: Appointment = Logic.sanitizeAppointment({
+                    ...existingAppt,
+                    frequency: params.frequency,
+                    ...(params.dayFrequencies ? { dayFrequencies: { ...params.dayFrequencies } } : { dayFrequencies: undefined }),
+                    ...(params.weeksOfMonth && params.weeksOfMonth.length > 0 ? { weeksOfMonth: [...params.weeksOfMonth] } : { weeksOfMonth: undefined }),
+                    targetLessons: Math.max(0, params.targetLessons),
+                    daysOfWeek: [...params.daysOfWeek].sort(),
+                    observeSummerVacation: Boolean(params.observeSummerVacation || linkedClient?.observeSummerVacation),
+                    excludedDates: [],
+                    additionalDates: [],
+                    substituteDates: existingAppt.substituteDates ? [...existingAppt.substituteDates] : []
+                });
+                const { excludedDates, additionalDates } = Logic.buildAppointmentOverrides(
+                    baseAppt,
+                    sortedSelected,
+                    personalHolidays,
+                    academicYearStart
+                );
+                return {
+                    ...baseAppt,
+                    excludedDates,
+                    additionalDates
+                };
+            });
+
+            if (onApplyBatch) {
+                onApplyBatch(finalAppts, jumpDate);
+            } else {
+                finalAppts.forEach(a => onApply(a, jumpDate));
+            }
+            return;
+        }
+
         const existingAppt = mode === 'existing'
             ? appointments.find(a => a.id === params.existingId)
             : undefined;
@@ -221,7 +358,6 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             substituteDates: existingAppt?.substituteDates ? [...existingAppt.substituteDates] : []
         });
 
-        const sortedSelected = Array.from(selectedDates).sort();
         const { excludedDates, additionalDates } = Logic.buildAppointmentOverrides(
             baseAppt,
             sortedSelected,
@@ -235,16 +371,18 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             additionalDates
         };
 
-        const jumpDate = jumpToFirstConflict && selectedConflicts.length > 0
-            ? selectedConflicts[0].dateStr
-            : undefined;
-
         onApply(finalAppt, jumpDate);
     };
 
     const endTotalMin = params.startHour * 60 + params.startMinute + params.durationMinutes;
     const endTimeStr = Logic.formatTime(Math.floor(endTotalMin / 60), endTotalMin % 60);
-    const timeRangeLabel = `${Logic.formatTime(params.startHour, params.startMinute)} – ${endTimeStr}`;
+    const timeRangeLabel = isSeriesActive
+        ? (() => {
+            const minStart = Math.min(...includedSeriesAppts.map(a => a.startHour * 60 + a.startMinute));
+            const maxEnd = Math.max(...includedSeriesAppts.map(a => a.startHour * 60 + a.startMinute + a.durationMinutes));
+            return `${Logic.formatTime(Math.floor(minStart / 60), minStart % 60)} – ${Logic.formatTime(Math.floor(maxEnd / 60), maxEnd % 60)}`;
+        })()
+        : `${Logic.formatTime(params.startHour, params.startMinute)} – ${endTimeStr}`;
     const currentShortfall = Math.max(0, params.targetLessons - selectedDates.size);
     const currentOver = Math.max(0, selectedDates.size - params.targetLessons);
 
@@ -319,61 +457,143 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                             )}
 
                             {mode === 'existing' && appointments.length > 0 && (
-                                <div>
-                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.wizard_select_class}</label>
-                                    <select
-                                        value={selectedExistingId}
-                                        onChange={e => handleExistingSelect(e.target.value)}
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm font-medium text-[#374355] bg-white focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                    >
-                                        {[...appointments].sort((a, b) => a.title.localeCompare(b.title)).map(a => (
-                                            <option key={a.id} value={a.id}>
-                                                {a.title || t.new_lesson} ({Logic.formatTime(a.startHour, a.startMinute)} · {a.targetLessons} {t.lessons.toLowerCase()})
-                                            </option>
-                                        ))}
-                                    </select>
+                                <div className="space-y-3">
+                                    <div>
+                                        <label className="text-xs font-bold text-[#53657D] block mb-1">{t.wizard_select_class}</label>
+                                        <select
+                                            value={selectedExistingId}
+                                            onChange={e => handleExistingSelect(e.target.value)}
+                                            className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm font-medium text-[#374355] bg-white focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                        >
+                                            {[...appointments].sort((a, b) => a.title.localeCompare(b.title)).map(a => (
+                                                <option key={a.id} value={a.id}>
+                                                    {a.title || t.new_lesson} ({Logic.formatTime(a.startHour, a.startMinute)} · {a.location || t.no_location} · {a.targetLessons} {t.lessons.toLowerCase()})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    {sameLocationSeries.length > 1 && (
+                                        <div className="bg-[#0081D5]/5 border border-[#0081D5]/30 rounded-xl p-3.5 space-y-2.5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2 text-xs font-bold text-[#005b96]">
+                                                    <Layers size={14} />
+                                                    <span>{t.wizard_series_heading}</span>
+                                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#53657D]">
+                                                        <MapPin size={11} /> {anchorAppt?.location}
+                                                    </span>
+                                                </div>
+                                                <label className="flex items-center gap-1.5 text-xs font-bold text-[#0081D5] cursor-pointer">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={keepSeriesTogether}
+                                                        onChange={e => setKeepSeriesTogether(e.target.checked)}
+                                                        className="rounded accent-[#0081D5]"
+                                                    />
+                                                    <span>{t.wizard_series_toggle}</span>
+                                                </label>
+                                            </div>
+                                            {keepSeriesTogether && (
+                                                <>
+                                                    <p className="text-[11px] text-[#53657D]">{t.wizard_series_hint}</p>
+                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                                        {sameLocationSeries.map(member => {
+                                                            const isAnchor = anchorAppt?.id === member.id;
+                                                            const isChecked = isAnchor || selectedSeriesIds.has(member.id);
+                                                            const mEnd = member.startHour * 60 + member.startMinute + member.durationMinutes;
+                                                            const mRange = `${Logic.formatTime(member.startHour, member.startMinute)}–${Logic.formatTime(Math.floor(mEnd / 60), mEnd % 60)}`;
+                                                            const memberColor = Logic.getApptColor(member).hex;
+                                                            return (
+                                                                <label
+                                                                    key={member.id}
+                                                                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${isChecked ? 'bg-white border-[#0081D5]/40 text-[#374355]' : 'bg-white/50 border-[#C9D3DF] text-[#8393A7]'} ${isAnchor ? 'cursor-default' : 'cursor-pointer hover:border-[#0081D5]'}`}
+                                                                >
+                                                                    <span className="flex items-center gap-2 min-w-0">
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={isChecked}
+                                                                            disabled={isAnchor}
+                                                                            onChange={() => toggleSeriesMember(member.id)}
+                                                                            className="rounded accent-[#0081D5]"
+                                                                        />
+                                                                        <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: memberColor }} />
+                                                                        <span className="font-bold truncate">{member.title || t.new_lesson}</span>
+                                                                    </span>
+                                                                    <span className="text-[11px] font-mono text-[#53657D] whitespace-nowrap">{mRange}</span>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
-                            {/* Title, Location & Target Count (highlighted) */}
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <div>
-                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.class_title}</label>
-                                    <input
-                                        type="text"
-                                        value={params.title}
-                                        onChange={e => setParams(prev => ({ ...prev, title: e.target.value }))}
-                                        placeholder="e.g. Grade 2 Tue"
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                    />
+                            {/* Title, Location & Target Count (or Series Summary + Target Count) */}
+                            {isSeriesActive ? (
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+                                    <div className="md:col-span-2 bg-[#EBEFF3]/60 border border-[#C9D3DF] rounded-lg px-3.5 py-2.5 text-xs text-[#53657D] space-y-1">
+                                        <div className="font-bold text-[#374355]">
+                                            {includedSeriesAppts.length} {t.wizard_series_badge} · {timeRangeLabel}
+                                        </div>
+                                        <div>{t.wizard_series_time_note}</div>
+                                    </div>
+                                    <div className="bg-[#0081D5]/5 border border-[#0081D5]/30 rounded-lg px-3 py-2">
+                                        <label className="text-xs font-bold text-[#0081D5] flex items-center gap-1 mb-0.5">
+                                            <Target size={13} /> {t.wizard_target_count}
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={200}
+                                            value={params.targetLessons}
+                                            onChange={e => setParams(prev => ({ ...prev, targetLessons: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
+                                            className="w-full border border-[#0081D5]/40 bg-white rounded px-2.5 py-1 text-base font-bold text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                        />
+                                    </div>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.loc_placeholder}</label>
-                                    <input
-                                        type="text"
-                                        value={params.location}
-                                        onChange={e => setParams(prev => ({ ...prev, location: e.target.value }))}
-                                        placeholder="e.g. Sakura Elem."
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                    />
+                            ) : (
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div>
+                                        <label className="text-xs font-bold text-[#53657D] block mb-1">{t.class_title}</label>
+                                        <input
+                                            type="text"
+                                            value={params.title}
+                                            onChange={e => setParams(prev => ({ ...prev, title: e.target.value }))}
+                                            placeholder="e.g. Grade 2 Tue"
+                                            className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-xs font-bold text-[#53657D] block mb-1">{t.loc_placeholder}</label>
+                                        <input
+                                            type="text"
+                                            value={params.location}
+                                            onChange={e => setParams(prev => ({ ...prev, location: e.target.value }))}
+                                            placeholder="e.g. Sakura Elem."
+                                            className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                        />
+                                    </div>
+                                    <div className="bg-[#0081D5]/5 border border-[#0081D5]/30 rounded-lg px-3 py-2">
+                                        <label className="text-xs font-bold text-[#0081D5] flex items-center gap-1 mb-0.5">
+                                            <Target size={13} /> {t.wizard_target_count}
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={200}
+                                            value={params.targetLessons}
+                                            onChange={e => setParams(prev => ({ ...prev, targetLessons: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
+                                            className="w-full border border-[#0081D5]/40 bg-white rounded px-2.5 py-1 text-base font-bold text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                        />
+                                    </div>
                                 </div>
-                                <div className="bg-[#0081D5]/5 border border-[#0081D5]/30 rounded-lg px-3 py-2">
-                                    <label className="text-xs font-bold text-[#0081D5] flex items-center gap-1 mb-0.5">
-                                        <Target size={13} /> {t.wizard_target_count}
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min={1}
-                                        max={200}
-                                        value={params.targetLessons}
-                                        onChange={e => setParams(prev => ({ ...prev, targetLessons: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
-                                        className="w-full border border-[#0081D5]/40 bg-white rounded px-2.5 py-1 text-base font-bold text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                    />
-                                </div>
-                            </div>
+                            )}
 
                             {/* Client selector (auto-applies client blackout rules) */}
-                            {clients.length > 0 && (
+                            {!isSeriesActive && clients.length > 0 && (
                                 <div className="bg-[#5E35B1]/5 border border-[#5E35B1]/25 rounded-xl px-4 py-3 space-y-2">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <label className="text-xs font-bold text-[#5E35B1] flex items-center gap-1.5">
@@ -428,6 +648,20 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                 </div>
                             )}
 
+                            {/* Active client rules summary when scheduling a series */}
+                            {isSeriesActive && seriesClients.length > 0 && selectedClientBlackoutSummary && (selectedClientBlackoutSummary.dayCount > 0 || seriesClients.some(c => c.skipFifthWeek)) && (
+                                <div className="bg-[#5E35B1]/5 border border-[#5E35B1]/25 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#5E35B1]">
+                                    <span className="font-bold flex items-center gap-1.5">
+                                        <Building2 size={13} /> {t.wizard_client_rules_applied} ({seriesClients.map(c => c.name).join(', ')})
+                                    </span>
+                                    {selectedClientBlackoutSummary.dayCount > 0 && (
+                                        <span className="font-bold bg-white/80 border border-[#5E35B1]/20 px-2 py-0.5 rounded-full">
+                                            {selectedClientBlackoutSummary.dayCount} {t.client_blackout_days_count}
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+
                             {/* Days of Week */}
                             <div>
                                 <label className="text-xs font-bold text-[#53657D] block mb-1.5">{t.days_week}</label>
@@ -448,34 +682,36 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                 </div>
                             </div>
 
-                            {/* Time & Duration */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div>
-                                    <label className="text-xs font-bold text-[#53657D] flex items-center gap-1 mb-1">
-                                        <Clock size={12} /> {t.start_time}
-                                    </label>
-                                    <input
-                                        type="time"
-                                        value={`${String(params.startHour).padStart(2, '0')}:${String(params.startMinute).padStart(2, '0')}`}
-                                        onChange={e => {
-                                            const [h, m] = e.target.value.split(':').map(Number);
-                                            if (!isNaN(h) && !isNaN(m)) setParams(prev => ({ ...prev, startHour: h, startMinute: m }));
-                                        }}
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                    />
+                            {/* Time & Duration (hidden when bundling a series so individual class slots stay intact) */}
+                            {!isSeriesActive && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="text-xs font-bold text-[#53657D] flex items-center gap-1 mb-1">
+                                            <Clock size={12} /> {t.start_time}
+                                        </label>
+                                        <input
+                                            type="time"
+                                            value={`${String(params.startHour).padStart(2, '0')}:${String(params.startMinute).padStart(2, '0')}`}
+                                            onChange={e => {
+                                                const [h, m] = e.target.value.split(':').map(Number);
+                                                if (!isNaN(h) && !isNaN(m)) setParams(prev => ({ ...prev, startHour: h, startMinute: m }));
+                                            }}
+                                            className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-xs font-bold text-[#53657D] block mb-1">{t.duration}</label>
+                                        <input
+                                            type="number"
+                                            step={5}
+                                            min={5}
+                                            value={params.durationMinutes}
+                                            onChange={e => setParams(prev => ({ ...prev, durationMinutes: Math.max(5, parseInt(e.target.value, 10) || 45) }))}
+                                            className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                        />
+                                    </div>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-[#53657D] block mb-1">{t.duration}</label>
-                                    <input
-                                        type="number"
-                                        step={5}
-                                        min={5}
-                                        value={params.durationMinutes}
-                                        onChange={e => setParams(prev => ({ ...prev, durationMinutes: Math.max(5, parseInt(e.target.value, 10) || 45) }))}
-                                        className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                    />
-                                </div>
-                            </div>
+                            )}
 
                             {/* Weeks of the Month Selector */}
                             <div className="bg-[#EBEFF3]/50 border border-[#C9D3DF] rounded-xl p-3">
@@ -633,6 +869,17 @@ export const SchedulingWizardModal: React.FC<Props> = ({
 
                     {step === 2 && (
                         <>
+                            {isSeriesActive && (
+                                <div className="px-4 py-2.5 rounded-xl bg-[#0081D5]/5 border border-[#0081D5]/30 flex flex-wrap items-center justify-between gap-2 text-xs text-[#005b96]">
+                                    <span className="font-bold flex items-center gap-1.5">
+                                        <Layers size={14} /> {includedSeriesAppts.length} {t.wizard_series_badge} · {anchorAppt?.location}
+                                    </span>
+                                    <span className="text-[#53657D]">
+                                        {includedSeriesAppts.map(a => a.title || t.new_lesson).join(' · ')}
+                                    </span>
+                                </div>
+                            )}
+
                             {/* Summary KPI Strip */}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                                 <div className={`p-3 rounded-xl border ${currentShortfall === 0 && currentOver === 0 ? 'bg-[#03BD5B]/10 border-[#03BD5B]/30' : 'bg-[#FF9947]/10 border-[#FF9947]/30'}`}>

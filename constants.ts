@@ -214,6 +214,11 @@ export const CONSTANTS = {
             wizard_legend_unselected: "Not selected",
             wizard_applied_toast: "Schedule applied:",
             wizard_auto_schedule_btn: "Auto-Schedule Dates",
+            wizard_series_heading: "Same-location lesson series",
+            wizard_series_toggle: "Keep series together on the same dates",
+            wizard_series_hint: "Checked classes will share the exact same dates while keeping each class's own title and time slot.",
+            wizard_series_badge: "classes kept together",
+            wizard_series_time_note: "Each class keeps its own title and time slot.",
             // Yearly View Filters & Sort
             all_locations: "All Locations",
             no_location: "No Location",
@@ -729,6 +734,11 @@ export const CONSTANTS = {
             wizard_legend_unselected: "未選択",
             wizard_applied_toast: "スケジュールを適用しました:",
             wizard_auto_schedule_btn: "日程を自動設定",
+            wizard_series_heading: "同じ場所の連続レッスン",
+            wizard_series_toggle: "同じ日程でまとめてスケジュール",
+            wizard_series_hint: "チェックしたクラスは各自のタイトル・時間帯を維持したまま、同じ日付に配置されます。",
+            wizard_series_badge: "クラスをまとめて設定",
+            wizard_series_time_note: "各クラスのタイトル・時間帯はそのまま保持されます。",
             // Yearly View Filters & Sort
             all_locations: "すべての場所",
             no_location: "場所未設定",

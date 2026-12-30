@@ -127,6 +127,13 @@ export interface AutoScheduleParams {
     title: string;
     location: string;
     clientId?: string;
+    seriesSlots?: Array<{
+        id: string;
+        startHour: number;
+        startMinute: number;
+        durationMinutes: number;
+        clientId?: string;
+    }>;
     daysOfWeek: number[];
     frequency: 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly';
     dayFrequencies?: Record<number, 'Weekly' | '1st_3rd' | '2nd_4th' | 'Monthly'>;

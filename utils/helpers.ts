@@ -2104,6 +2104,25 @@ export const Logic = {
         return chosen;
     },
 
+    findSameLocationSeries: (anchor: Appointment, allAppointments: Appointment[]): Appointment[] => {
+        const normLoc = (anchor.location || '').trim().toLowerCase();
+        if (!normLoc) return [anchor];
+        const anchorDays = new Set(anchor.daysOfWeek || []);
+        if (anchorDays.size === 0) return [anchor];
+
+        return allAppointments
+            .filter(a => {
+                if ((a.location || '').trim().toLowerCase() !== normLoc) return false;
+                return (a.daysOfWeek || []).some(d => anchorDays.has(d));
+            })
+            .sort((a, b) => {
+                const tA = a.startHour * 60 + a.startMinute;
+                const tB = b.startHour * 60 + b.startMinute;
+                if (tA !== tB) return tA - tB;
+                return (a.title || '').localeCompare(b.title || '');
+            });
+    },
+
     autoScheduleLessons: (
         params: AutoScheduleParams,
         existingAppointments: Appointment[],
@@ -2115,13 +2134,44 @@ export const Logic = {
         const startKey = params.startDate >= yearMin && params.startDate <= yearMax ? params.startDate : yearMin;
         const endKey = params.endDate >= startKey && params.endDate <= yearMax ? params.endDate : yearMax;
 
+        const slotsToCheck = params.seriesSlots && params.seriesSlots.length > 0
+            ? params.seriesSlots
+            : [{
+                id: params.existingId || '__new__',
+                startHour: params.startHour,
+                startMinute: params.startMinute,
+                durationMinutes: params.durationMinutes,
+                clientId: params.clientId
+            }];
+
+        const excludedIds = new Set<string>();
+        if (params.existingId) excludedIds.add(params.existingId);
+        slotsToCheck.forEach(s => {
+            if (s.id && s.id !== '__new__') excludedIds.add(s.id);
+        });
+
+        const uniqueClients: ClientProfile[] = [];
+        const seenClientIds = new Set<string>();
+        slotsToCheck.forEach(s => {
+            const cId = s.clientId ?? params.clientId;
+            if (!cId || seenClientIds.has(cId)) return;
+            const c = activeClientsMap.get(cId);
+            if (c) {
+                seenClientIds.add(cId);
+                uniqueClients.push(c);
+            }
+        });
+        const anySkipNational = uniqueClients.length === 0 || uniqueClients.some(c => c.skipNationalHolidays !== false);
+        const anyObserveObon = uniqueClients.length === 0 || uniqueClients.some(c => c.observeObon !== false);
+        const anyObserveSummer = uniqueClients.some(c => Boolean(c.observeSummerVacation));
+        const anySkipFifthWeek = uniqueClients.some(c => Boolean(c.skipFifthWeek));
+
         const nationalHolidays = Logic.getAcademicYearHolidays(academicYearStart);
-        const client = params.clientId ? activeClientsMap.get(params.clientId) : undefined;
+        const filteredExisting = existingAppointments.filter(a => !excludedIds.has(a.id));
         const scheduleMap = Logic.buildScheduleMapByDate(
-            existingAppointments,
+            filteredExisting,
             personalHolidays,
-            academicYearStart,
-            params.existingId
+            academicYearStart
         );
 
         const preferredFree: AutoScheduleCandidate[] = [];
@@ -2148,37 +2198,40 @@ export const Logic = {
             const effectiveWeeks = Logic.getEffectiveWeeksOfMonth(params, dow);
             const occ = Math.floor((dayNum - 1) / 7) + 1;
             const matchesBaseWeeks = effectiveWeeks.length >= 5 || effectiveWeeks.includes(occ);
-            const matchesFreq = matchesBaseWeeks && !(client?.skipFifthWeek && occ === 5);
+            const matchesFreq = matchesBaseWeeks && !(anySkipFifthWeek && occ === 5);
 
             if (params.skipHolidays && personalHolidays[dateStr]) {
                 if (matchesFreq) blockedByHoliday++;
                 continue;
             }
-            if (params.skipHolidays && (!client || client.skipNationalHolidays !== false) && nationalHolidays[dateStr]) {
+            if (params.skipHolidays && anySkipNational && nationalHolidays[dateStr]) {
                 if (matchesFreq) blockedByHoliday++;
                 continue;
             }
-            if (params.skipObon && (!client || client.observeObon !== false) && Logic.isObon(month, dayNum)) {
+            if (params.skipObon && anyObserveObon && Logic.isObon(month, dayNum)) {
                 if (matchesFreq) blockedByObon++;
                 continue;
             }
-            if ((params.observeSummerVacation || Boolean(client?.observeSummerVacation)) && Logic.isSummerVacation(month, dayNum)) {
+            if ((params.observeSummerVacation || anyObserveSummer) && Logic.isSummerVacation(month, dayNum)) {
                 if (matchesFreq) blockedBySummer++;
                 continue;
             }
-            if (client && Logic.isDateInClientBlackouts(client, dateStr)) {
+            if (uniqueClients.some(c => Logic.isDateInClientBlackouts(c, dateStr))) {
                 if (matchesFreq) blockedByClient++;
                 continue;
             }
 
-            const conflicts = Logic.findConflictsOnDate(
-                dateStr,
-                params.startHour,
-                params.startMinute,
-                params.durationMinutes,
-                scheduleMap,
-                params.existingId
-            );
+            const conflictMap = new Map<string, Appointment>();
+            slotsToCheck.forEach(slot => {
+                Logic.findConflictsOnDate(
+                    dateStr,
+                    slot.startHour,
+                    slot.startMinute,
+                    slot.durationMinutes,
+                    scheduleMap
+                ).forEach(c => conflictMap.set(c.id, c));
+            });
+            const conflicts = Array.from(conflictMap.values());
 
             const candidate: AutoScheduleCandidate = {
                 dateStr,
