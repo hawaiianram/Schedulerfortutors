@@ -93,6 +93,17 @@ const GENERATED_HEADERS = [
 
 const SETTINGS_HEADERS = ['key', 'value'];
 
+const colIndexToLetter = (colCount: number): string => {
+    let n = colCount;
+    let out = '';
+    while (n > 0) {
+        const rem = (n - 1) % 26;
+        out = String.fromCharCode(65 + rem) + out;
+        n = Math.floor((n - 1) / 26);
+    }
+    return out || 'A';
+};
+
 // Simple deterministic hash (FNV-1a 32-bit) for comparing local vs. sheet snapshots
 const hashString = (str: string): string => {
     let h = 2166136261;
@@ -123,7 +134,12 @@ export const computeSyncFingerprint = (
                         ? Object.keys(a.dayFrequencies).sort().map(k => [k, a.dayFrequencies![Number(k)]])
                         : [],
                     dayTimes: a.dayTimes
-                        ? Object.keys(a.dayTimes).sort().map(k => [k, a.dayTimes![Number(k)]])
+                        ? Object.keys(a.dayTimes)
+                            .sort()
+                            .map(k => {
+                                const dt = a.dayTimes![Number(k)];
+                                return [k, dt.startHour, dt.startMinute, dt.durationMinutes ?? null];
+                            })
                         : [],
                     startHour: a.startHour,
                     startMinute: a.startMinute,
@@ -178,12 +194,18 @@ export const computeSyncFingerprint = (
             skipNationalHolidays: c.skipNationalHolidays !== false,
             observeObon: c.observeObon !== false,
             observeSummerVacation: Boolean(c.observeSummerVacation),
-            recurringBlackouts: [...(c.recurringBlackouts || [])].sort((a, b) => a.id.localeCompare(b.id)),
-            oneOffBlackouts: [...(c.oneOffBlackouts || [])].sort((a, b) => a.id.localeCompare(b.id)),
+            recurringBlackouts: [...(c.recurringBlackouts || [])]
+                .map(b => [b.id, b.label, b.startMonth, b.startDay, b.endMonth, b.endDay])
+                .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+            oneOffBlackouts: [...(c.oneOffBlackouts || [])]
+                .map(b => [b.id, b.label, b.startDate, b.endDate])
+                .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
             skipFifthWeek: Boolean(c.skipFifthWeek),
             calendarPrefix: c.calendarPrefix || '',
             exportFooter: c.exportFooter || '',
-            programQuotas: [...(c.programQuotas || [])].sort((a, b) => a.id.localeCompare(b.id)),
+            programQuotas: [...(c.programQuotas || [])]
+                .map(q => [q.id, q.name, q.annualLessons])
+                .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
             googleCalendarId: c.googleCalendarId || '',
             googleCalendarName: c.googleCalendarName || ''
         }))
@@ -633,12 +655,12 @@ export const pushStoreToSheet = async (
             method: 'POST',
             body: JSON.stringify({
                 ranges: [
-                    `${SHEET_TABS.CLASSES}!A:X`,
-                    `${SHEET_TABS.CLIENTS}!A:R`,
-                    `${SHEET_TABS.HOLIDAYS}!A:D`,
-                    `${SHEET_TABS.EVENTS}!A:H`,
-                    `${SHEET_TABS.GENERATED}!A:O`,
-                    `${SHEET_TABS.SETTINGS}!A:B`
+                    `${SHEET_TABS.CLASSES}!A:${colIndexToLetter(CLASSES_HEADERS.length)}`,
+                    `${SHEET_TABS.CLIENTS}!A:${colIndexToLetter(CLIENTS_HEADERS.length)}`,
+                    `${SHEET_TABS.HOLIDAYS}!A:${colIndexToLetter(HOLIDAYS_HEADERS.length)}`,
+                    `${SHEET_TABS.EVENTS}!A:${colIndexToLetter(EVENTS_HEADERS.length)}`,
+                    `${SHEET_TABS.GENERATED}!A:${colIndexToLetter(GENERATED_HEADERS.length)}`,
+                    `${SHEET_TABS.SETTINGS}!A:${colIndexToLetter(SETTINGS_HEADERS.length)}`
                 ]
             })
         }
@@ -702,11 +724,11 @@ export const pullYearsFromSheet = async (
     }
 
     const ranges: string[] = [];
-    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:W5000`);
-    if (tabNames.has(SHEET_TABS.CLIENTS)) ranges.push(`${SHEET_TABS.CLIENTS}!A1:P1000`);
-    if (tabNames.has(SHEET_TABS.HOLIDAYS)) ranges.push(`${SHEET_TABS.HOLIDAYS}!A1:D5000`);
-    if (tabNames.has(SHEET_TABS.EVENTS)) ranges.push(`${SHEET_TABS.EVENTS}!A1:H2000`);
-    if (tabNames.has(SHEET_TABS.SETTINGS)) ranges.push(`${SHEET_TABS.SETTINGS}!A1:B200`);
+    if (tabNames.has(SHEET_TABS.CLASSES)) ranges.push(`${SHEET_TABS.CLASSES}!A1:${colIndexToLetter(CLASSES_HEADERS.length)}5000`);
+    if (tabNames.has(SHEET_TABS.CLIENTS)) ranges.push(`${SHEET_TABS.CLIENTS}!A1:${colIndexToLetter(CLIENTS_HEADERS.length)}1000`);
+    if (tabNames.has(SHEET_TABS.HOLIDAYS)) ranges.push(`${SHEET_TABS.HOLIDAYS}!A1:${colIndexToLetter(HOLIDAYS_HEADERS.length)}5000`);
+    if (tabNames.has(SHEET_TABS.EVENTS)) ranges.push(`${SHEET_TABS.EVENTS}!A1:${colIndexToLetter(EVENTS_HEADERS.length)}2000`);
+    if (tabNames.has(SHEET_TABS.SETTINGS)) ranges.push(`${SHEET_TABS.SETTINGS}!A1:${colIndexToLetter(SETTINGS_HEADERS.length)}200`);
 
     const query = ranges.map(r => `ranges=${encodeURIComponent(r)}`).join('&');
     const data = await sheetsFetch(
