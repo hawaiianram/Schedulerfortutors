@@ -15,6 +15,9 @@ export interface Appointment {
     // Optional per-day start time & duration overrides (e.g. Wed 17:05, Sat 11:00)
     dayTimes?: Record<number, DayTimeOverride>;
 
+    // Optional per-date (one-off) start time & duration overrides (e.g. 2026-05-15 -> 14:30, 60m)
+    dateTimes?: Record<string, DayTimeOverride>;
+
     // Optional custom weeks of the month (sorted unique subset of 1..5, e.g. [1,2,3] or [1,4])
     weeksOfMonth?: number[];
 

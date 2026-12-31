@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Appointment, PersonalHolidays, CalendarEvent, Language } from '../types';
+import { Appointment, DayTimeOverride, PersonalHolidays, CalendarEvent, Language } from '../types';
 import { CONSTANTS } from '../constants';
 import { Logic } from '../utils/helpers';
 import {
@@ -18,9 +18,11 @@ import {
     Flag,
     ArrowRightLeft,
     Plane,
-    Send
+    Send,
+    Clock
 } from 'lucide-react';
 import { SubstituteModal } from './SubstituteModal';
+import { RescheduleDatePanel } from './RescheduleDatePanel';
 
 interface ScheduledEntry {
     appt: Appointment;
@@ -75,6 +77,7 @@ export const WeekByWeekView: React.FC<Props> = ({
     const locale = lang === 'ja' ? 'ja-JP' : 'en-US';
 
     const [quickAction, setQuickAction] = useState<{ dateStr: string; entry: ScheduledEntry; conflicts: Appointment[] } | null>(null);
+    const [showReschedulePicker, setShowReschedulePicker] = useState(false);
     const [subTarget, setSubTarget] = useState<{ appt: Appointment; dateStr: string } | null>(null);
     const [showSuggestionsStrip, setShowSuggestionsStrip] = useState(true);
 
@@ -112,8 +115,8 @@ export const WeekByWeekView: React.FC<Props> = ({
         map.forEach((list, dateKey) => {
             const dow = Logic.parseLocalDate(dateKey).getDay();
             list.sort((a, b) => {
-                const ta = Logic.getEffectiveTime(a.appt, dow);
-                const tb = Logic.getEffectiveTime(b.appt, dow);
+                const ta = Logic.getEffectiveTime(a.appt, dow, dateKey);
+                const tb = Logic.getEffectiveTime(b.appt, dow, dateKey);
                 return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
             });
         });
@@ -142,8 +145,8 @@ export const WeekByWeekView: React.FC<Props> = ({
         map.forEach((list, dateKey) => {
             const dow = Logic.parseLocalDate(dateKey).getDay();
             list.sort((a, b) => {
-                const ta = Logic.getEffectiveTime(a.appt, dow);
-                const tb = Logic.getEffectiveTime(b.appt, dow);
+                const ta = Logic.getEffectiveTime(a.appt, dow, dateKey);
+                const tb = Logic.getEffectiveTime(b.appt, dow, dateKey);
                 return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
             });
         });
@@ -165,7 +168,7 @@ export const WeekByWeekView: React.FC<Props> = ({
         const visibleIds = new Set(appointments.map(a => a.id));
         fullScheduleMap.forEach((entries, dateStr) => {
             if (entries.length < 2) return;
-            const conflicts = Logic.getDateConflictPairs(entries, Logic.parseLocalDate(dateStr).getDay());
+            const conflicts = Logic.getDateConflictPairs(entries, Logic.parseLocalDate(dateStr).getDay(), dateStr);
             if (conflicts.size > 0) {
                 for (const id of conflicts.keys()) {
                     if (visibleIds.has(id)) {
@@ -205,7 +208,7 @@ export const WeekByWeekView: React.FC<Props> = ({
             const isSummer = Logic.isSummerVacation(date.getMonth(), date.getDate());
             const entries = inYear ? (scheduleMap.get(dateStr) || []) : [];
             const fullEntries = inYear ? (fullScheduleMap.get(dateStr) || []) : [];
-            const fullConflictMap = Logic.getDateConflictPairs(fullEntries, date.getDay());
+            const fullConflictMap = Logic.getDateConflictPairs(fullEntries, date.getDay(), dateStr);
             const visibleIds = new Set(entries.map(e => e.appt.id));
             const conflictMap = new Map<string, Appointment[]>();
             fullConflictMap.forEach((others, id) => {
@@ -236,7 +239,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                     const myStart = myEff.startHour * 60 + myEff.startMinute;
                     const myEnd = myStart + myEff.durationMinutes;
                     const hasBlocker = activeBlockers.some(b => {
-                        const bEff = Logic.getEffectiveTime(b.appt, dow);
+                        const bEff = Logic.getEffectiveTime(b.appt, dow, dateStr);
                         const bStart = bEff.startHour * 60 + bEff.startMinute;
                         const bEnd = bStart + bEff.durationMinutes;
                         return myStart < bEnd && myEnd > bStart;
@@ -271,7 +274,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                     id: s.key
                 }))
             ];
-            const layoutMap = Logic.calculateLayout(layoutItems, date.getDay());
+            const layoutMap = Logic.calculateLayout(layoutItems, date.getDay(), dateStr);
 
             return {
                 date,
@@ -313,7 +316,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                     conflictSummaries.push({
                         dateStr: day.dateStr,
                         dayIndex: day.dayIndex,
-                        text: `${entry.appt.title || t.new_lesson} ↔ ${other.title || t.new_lesson} (${(() => { const ef = Logic.getEffectiveTime(entry.appt, day.dayIndex); return Logic.formatTime(ef.startHour, ef.startMinute); })()})`,
+                        text: `${entry.appt.title || t.new_lesson} ↔ ${other.title || t.new_lesson} (${(() => { const ef = Logic.getEffectiveTime(entry.appt, day.dayIndex, day.dateStr); return Logic.formatTime(ef.startHour, ef.startMinute); })()})`,
                         firstEntry: entry,
                         conflicts: others
                     });
@@ -424,31 +427,37 @@ export const WeekByWeekView: React.FC<Props> = ({
         onShowToast(`${t.canceled_date_toast} ${dateStr}`);
     };
 
-    const handleMoveDate = (appt: Appointment, fromDateStr: string, toDateStr: string) => {
-        const naturallyStandard = Logic.isStandardLessonDay(appt, fromDateStr, personalHolidays, academicYearStart, true);
-        let nextExcluded = [...(appt.excludedDates || [])];
-        let nextAdditional = [...(appt.additionalDates || [])];
-
-        if (naturallyStandard) {
-            if (!nextExcluded.includes(fromDateStr)) nextExcluded.push(fromDateStr);
-        } else {
-            nextAdditional = nextAdditional.filter(d => d !== fromDateStr);
-        }
-
-        const targetNaturallyStandard = Logic.isStandardLessonDay(appt, toDateStr, personalHolidays, academicYearStart, true);
-        if (targetNaturallyStandard) {
-            nextExcluded = nextExcluded.filter(d => d !== toDateStr);
-        } else if (!nextAdditional.includes(toDateStr)) {
-            nextAdditional.push(toDateStr);
-        }
-
-        onUpdateAppt({
-            ...appt,
-            excludedDates: nextExcluded.sort(),
-            additionalDates: nextAdditional.sort()
-        });
+    const handleMoveDate = (
+        appt: Appointment,
+        fromDateStr: string,
+        toDateStr: string,
+        timeOverride?: DayTimeOverride | null
+    ) => {
+        const updated = Logic.moveLessonDate(
+            appt,
+            fromDateStr,
+            toDateStr,
+            personalHolidays,
+            academicYearStart,
+            timeOverride
+        );
+        onUpdateAppt(updated);
+        setShowReschedulePicker(false);
         setQuickAction(null);
-        onShowToast(`${t.moved_lesson_toast} ${toDateStr}`);
+        if (fromDateStr === toDateStr) {
+            onShowToast(
+                timeOverride
+                    ? (lang === 'ja'
+                        ? `時間を変更しました: ${Logic.formatTime(timeOverride.startHour, timeOverride.startMinute)}`
+                        : `Updated time to ${Logic.formatTime(timeOverride.startHour, timeOverride.startMinute)}`)
+                    : (lang === 'ja' ? '通常時間に戻しました' : 'Reset to normal time')
+            );
+        } else {
+            const timeSuffix = timeOverride
+                ? ` (${Logic.formatTime(timeOverride.startHour, timeOverride.startMinute)})`
+                : '';
+            onShowToast(`${t.moved_lesson_toast} ${toDateStr}${timeSuffix}`);
+        }
     };
 
     const openSlotSuggestions = useMemo(() => {
@@ -638,11 +647,11 @@ export const WeekByWeekView: React.FC<Props> = ({
                         const hasDayConflict = day.conflictMap.size > 0;
 
                         const offGridScheduled = day.entries.filter(e => {
-                            const ef = Logic.getEffectiveTime(e.appt, day.dayIndex);
+                            const ef = Logic.getEffectiveTime(e.appt, day.dayIndex, day.dateStr);
                             return ef.startHour < CONSTANTS.START_HOUR || ef.startHour >= CONSTANTS.END_HOUR;
                         });
                         const visibleScheduled = day.entries.filter(e => {
-                            const ef = Logic.getEffectiveTime(e.appt, day.dayIndex);
+                            const ef = Logic.getEffectiveTime(e.appt, day.dayIndex, day.dateStr);
                             return ef.startHour >= CONSTANTS.START_HOUR && ef.startHour < CONSTANTS.END_HOUR;
                         });
                         const visibleSuggestions = day.suggestions.filter(s => {
@@ -773,7 +782,8 @@ export const WeekByWeekView: React.FC<Props> = ({
                                     {/* Scheduled Lesson Cards */}
                                     {visibleScheduled.map(entry => {
                                         const { appt, lessonNum, isSub, isExtra } = entry;
-                                        const effTime = Logic.getEffectiveTime(appt, day.dayIndex);
+                                        const effTime = Logic.getEffectiveTime(appt, day.dayIndex, day.dateStr);
+                                        const isCustomTime = Logic.hasCustomDateTime(appt, day.dateStr);
                                         const minutesFromStart = (effTime.startHour - CONSTANTS.START_HOUR) * 60 + effTime.startMinute;
                                         const top = (minutesFromStart / 60) * CONSTANTS.PIXELS_PER_HOUR;
                                         const height = Math.max(28, (effTime.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
@@ -840,6 +850,14 @@ export const WeekByWeekView: React.FC<Props> = ({
                                                     )}
                                                     {isExtra && (
                                                         <span className="bg-[#03BD5B] text-white px-1 rounded text-[8px] font-bold">{t.extra_badge}</span>
+                                                    )}
+                                                    {isCustomTime && (
+                                                        <span
+                                                            className="bg-[#FF9947] text-white px-1 rounded text-[8px] font-bold inline-flex items-center gap-0.5"
+                                                            title={lang === 'ja' ? '単発の時間変更' : 'Custom one-off time'}
+                                                        >
+                                                            <Clock size={8} /> {lang === 'ja' ? '時間変更' : 'Time'}
+                                                        </span>
                                                     )}
                                                 </div>
 
@@ -948,12 +966,23 @@ export const WeekByWeekView: React.FC<Props> = ({
                                 </h3>
                                 <div className="text-xs text-[#53657D] mt-0.5">
                                     {(() => {
-                                        const qEff = Logic.getEffectiveTime(quickAction.entry.appt, Logic.parseLocalDate(quickAction.dateStr).getDay());
-                                        return `${Logic.formatTime(qEff.startHour, qEff.startMinute)} · ${qEff.durationMinutes} min · #${quickAction.entry.lessonNum}/${quickAction.entry.appt.targetLessons}`;
+                                        const qDate = Logic.parseLocalDate(quickAction.dateStr);
+                                        const qEff = Logic.getEffectiveTime(quickAction.entry.appt, qDate.getDay(), quickAction.dateStr);
+                                        const qCustom = Logic.hasCustomDateTime(quickAction.entry.appt, quickAction.dateStr);
+                                        return (
+                                            <span className="inline-flex items-center flex-wrap gap-1.5">
+                                                <span>{`${Logic.formatTime(qEff.startHour, qEff.startMinute)} · ${qEff.durationMinutes} min · #${quickAction.entry.lessonNum}/${quickAction.entry.appt.targetLessons}`}</span>
+                                                {qCustom && (
+                                                    <span className="px-1.5 py-0.5 rounded bg-[#FF9947]/20 text-[#92400E] font-bold text-[10px] inline-flex items-center gap-0.5">
+                                                        <Clock size={10} /> {lang === 'ja' ? '単発時間' : 'Custom time'}
+                                                    </span>
+                                                )}
+                                            </span>
+                                        );
                                     })()}
                                 </div>
                             </div>
-                            <button onClick={() => setQuickAction(null)} className="text-gray-400 hover:text-gray-600">
+                            <button onClick={() => { setShowReschedulePicker(false); setQuickAction(null); }} className="text-gray-400 hover:text-gray-600">
                                 <X size={18} />
                             </button>
                         </div>
@@ -967,7 +996,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                                     {t.overlaps_with}{' '}
                                     <strong>
                                         {quickAction.conflicts.map(c => {
-                                            const cEff = Logic.getEffectiveTime(c, Logic.parseLocalDate(quickAction.dateStr).getDay());
+                                            const cEff = Logic.getEffectiveTime(c, Logic.parseLocalDate(quickAction.dateStr).getDay(), quickAction.dateStr);
                                             return `${c.title || t.new_lesson} (${Logic.formatTime(cEff.startHour, cEff.startMinute)})`;
                                         }).join(', ')}
                                     </strong>
@@ -1000,39 +1029,63 @@ export const WeekByWeekView: React.FC<Props> = ({
                             </div>
                         )}
 
-                        <div className="space-y-2">
-                            <button
-                                onClick={() => {
-                                    const target = quickAction.entry.appt;
-                                    setQuickAction(null);
-                                    onEditAppt(target);
-                                }}
-                                className="w-full py-2.5 px-3 rounded-lg bg-[#0081D5] text-white text-sm font-bold hover:bg-[#0081D5]/90 flex items-center justify-center gap-2"
-                            >
-                                <Pencil size={15} /> {t.edit_class_details}
-                            </button>
-                            <button
-                                onClick={() => {
-                                    setSubTarget({ appt: quickAction.entry.appt, dateStr: quickAction.dateStr });
-                                    setQuickAction(null);
-                                }}
-                                className="w-full py-2.5 px-3 rounded-lg bg-[#374355] text-white text-sm font-bold hover:bg-[#2a3342] flex items-center justify-center gap-2 transition-colors"
-                            >
-                                <Send size={15} /> {t.sub_send_btn}
-                            </button>
-                            <button
-                                onClick={() => handleToggleSubstituteDate(quickAction.entry.appt, quickAction.dateStr)}
-                                className={`w-full py-2.5 px-3 rounded-lg text-sm font-bold flex items-center justify-center gap-2 border transition-colors ${quickAction.entry.isSub ? 'bg-[#374355]/15 text-[#374355] border-[#374355]/40' : 'bg-[#EBEFF3] text-[#374355] border-[#ADB9C9] hover:bg-[#C9D3DF]'}`}
-                            >
-                                <UserCheck size={15} /> {t.toggle_sub_date} {quickAction.entry.isSub ? `(${t.sub})` : ''}
-                            </button>
-                            <button
-                                onClick={() => handleCancelDate(quickAction.entry.appt, quickAction.dateStr)}
-                                className="w-full py-2.5 px-3 rounded-lg bg-[#D1335B]/10 text-[#D1335B] hover:bg-[#D1335B]/20 text-sm font-bold flex items-center justify-center gap-2"
-                            >
-                                <CalendarOff size={15} /> {t.cancel_this_date}
-                            </button>
-                        </div>
+                        {showReschedulePicker ? (
+                            <div className="mb-3">
+                                <RescheduleDatePanel
+                                    appt={quickAction.entry.appt}
+                                    fromDateStr={quickAction.dateStr}
+                                    allAppointments={conflictPool}
+                                    personalHolidays={personalHolidays}
+                                    academicYearStart={academicYearStart}
+                                    lang={lang}
+                                    onConfirm={(toDateStr, timeOverride) => handleMoveDate(quickAction.entry.appt, quickAction.dateStr, toDateStr, timeOverride)}
+                                    onCancel={() => setShowReschedulePicker(false)}
+                                />
+                            </div>
+                        ) : (
+                            <div className="space-y-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowReschedulePicker(true)}
+                                    className="w-full py-2.5 px-3 rounded-lg bg-[#0081D5] text-white text-sm font-bold hover:bg-[#0071bb] flex items-center justify-center gap-2 transition-colors"
+                                >
+                                    <ArrowRightLeft size={15} /> {lang === 'ja' ? 'この回の日付・時間を変更' : 'Reschedule date or time'}
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        const target = quickAction.entry.appt;
+                                        setShowReschedulePicker(false);
+                                        setQuickAction(null);
+                                        onEditAppt(target);
+                                    }}
+                                    className="w-full py-2.5 px-3 rounded-lg bg-[#EBEFF3] text-[#374355] border border-[#ADB9C9] text-sm font-bold hover:bg-[#DCE3EC] flex items-center justify-center gap-2 transition-colors"
+                                >
+                                    <Pencil size={15} /> {t.edit_class_details}
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        setSubTarget({ appt: quickAction.entry.appt, dateStr: quickAction.dateStr });
+                                        setShowReschedulePicker(false);
+                                        setQuickAction(null);
+                                    }}
+                                    className="w-full py-2.5 px-3 rounded-lg bg-[#374355] text-white text-sm font-bold hover:bg-[#2a3342] flex items-center justify-center gap-2 transition-colors"
+                                >
+                                    <Send size={15} /> {t.sub_send_btn}
+                                </button>
+                                <button
+                                    onClick={() => handleToggleSubstituteDate(quickAction.entry.appt, quickAction.dateStr)}
+                                    className={`w-full py-2.5 px-3 rounded-lg text-sm font-bold flex items-center justify-center gap-2 border transition-colors ${quickAction.entry.isSub ? 'bg-[#374355]/15 text-[#374355] border-[#374355]/40' : 'bg-white text-[#374355] border-[#ADB9C9] hover:bg-[#EBEFF3]'}`}
+                                >
+                                    <UserCheck size={15} /> {t.toggle_sub_date} {quickAction.entry.isSub ? `(${t.sub})` : ''}
+                                </button>
+                                <button
+                                    onClick={() => handleCancelDate(quickAction.entry.appt, quickAction.dateStr)}
+                                    className="w-full py-2.5 px-3 rounded-lg bg-[#D1335B]/10 text-[#D1335B] hover:bg-[#D1335B]/20 text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+                                >
+                                    <CalendarOff size={15} /> {t.cancel_this_date}
+                                </button>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}

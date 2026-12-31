@@ -52,13 +52,13 @@ export const SubstituteModal: React.FC<Props> = ({
     }, [dateObj, lang]);
 
     const timeRange = useMemo(() => {
-        const eff = Logic.getEffectiveTime(appt, dateObj.getDay());
+        const eff = Logic.getEffectiveTime(appt, dateObj.getDay(), dateStr);
         const startMin = eff.startHour * 60 + eff.startMinute;
         const endMin = startMin + eff.durationMinutes;
         const endH = Math.floor(endMin / 60) % 24;
         const endM = endMin % 60;
         return `${Logic.formatTime(eff.startHour, eff.startMinute)} – ${Logic.formatTime(endH, endM)} (${eff.durationMinutes} min)`;
-    }, [appt, dateObj]);
+    }, [appt, dateObj, dateStr]);
 
     const generatedMessage = useMemo(() => {
         const greetingLine = subName.trim()

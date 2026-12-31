@@ -286,6 +286,7 @@ export const renderPdfCanvases = async (
         isSub: boolean;
         lessonNum: number;
         timeShort: string;
+        startMinutes: number;
     }>>();
 
     appts.forEach(a => {
@@ -298,7 +299,7 @@ export const renderPdfCanvases = async (
             const idx = m0 >= 3 ? m0 - 3 : m0 + 9;
             counts[idx]++;
             const dateStr = Logic.formatDateStr(d.date);
-            const eff = Logic.getEffectiveTime(a, d.date.getDay());
+            const eff = Logic.getEffectiveTime(a, d.date.getDay(), dateStr);
             const arr = itemsByDate.get(dateStr) || [];
             arr.push({
                 appt: a,
@@ -306,7 +307,8 @@ export const renderPdfCanvases = async (
                 code,
                 isSub: d.isSub,
                 lessonNum: d.lessonNum,
-                timeShort: Logic.formatTime(eff.startHour, eff.startMinute)
+                timeShort: Logic.formatTime(eff.startHour, eff.startMinute),
+                startMinutes: eff.startHour * 60 + eff.startMinute
             });
             itemsByDate.set(dateStr, arr);
         });
@@ -316,7 +318,7 @@ export const renderPdfCanvases = async (
 
     // Sort items within each date chronologically
     itemsByDate.forEach(arr => {
-        arr.sort((a, b) => a.timeShort.localeCompare(b.timeShort));
+        arr.sort((a, b) => a.startMinutes - b.startMinutes);
     });
 
     const totalScheduled = appts.reduce((sum, a) => sum + (totalByAppt.get(a.id) || 0), 0);
@@ -759,7 +761,7 @@ export const renderPdfCanvases = async (
                             ctx.fillText(fitted, dx + 4 + (chipAreaW - ctx.measureText(fitted).width) / 2, ry + rowH / 2 + 4);
                         });
                     } else {
-                        // Compact badge grid (great for Mezura multi-class or 3+ sibling lessons on same day!)
+                        // Compact badge grid (great for multi-class schools or 3+ sibling lessons on same day!)
                         const maxBadges = isLandscape ? 8 : 6;
                         const overflow = dayItems.length > maxBadges;
                         const visible = overflow ? dayItems.slice(0, maxBadges - 1) : dayItems;

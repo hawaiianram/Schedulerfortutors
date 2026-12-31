@@ -1028,7 +1028,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                                         {t.overlaps_with}{' '}
                                                         <strong className="text-[#374355]">
                                                             {c.conflicts.map(o => {
-                                                                const oEff = Logic.getEffectiveTime(o, Logic.parseLocalDate(c.dateStr).getDay());
+                                                                const oEff = Logic.getEffectiveTime(o, Logic.parseLocalDate(c.dateStr).getDay(), c.dateStr);
                                                                 return `${o.title || t.new_lesson} (${Logic.formatTime(oEff.startHour, oEff.startMinute)})`;
                                                             }).join(', ')}
                                                         </strong>

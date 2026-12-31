@@ -36,7 +36,8 @@ const CLASSES_HEADERS = [
     'clientId',
     'programId',
     'weeksOfMonth',
-    'dayTimes'
+    'dayTimes',
+    'dateTimes'
 ];
 
 const CLIENTS_HEADERS = [
@@ -138,6 +139,14 @@ export const computeSyncFingerprint = (
                             .sort()
                             .map(k => {
                                 const dt = a.dayTimes![Number(k)];
+                                return [k, dt.startHour, dt.startMinute, dt.durationMinutes ?? null];
+                            })
+                        : [],
+                    dateTimes: a.dateTimes
+                        ? Object.keys(a.dateTimes)
+                            .sort()
+                            .map(k => {
+                                const dt = a.dateTimes![k];
                                 return [k, dt.startHour, dt.startMinute, dt.durationMinutes ?? null];
                             })
                         : [],
@@ -511,7 +520,8 @@ export const buildSheetRowsFromStore = (
                 appt.clientId || '',
                 appt.programId || '',
                 appt.weeksOfMonth && appt.weeksOfMonth.length > 0 ? appt.weeksOfMonth.join(',') : '',
-                appt.dayTimes && Object.keys(appt.dayTimes).length > 0 ? JSON.stringify(appt.dayTimes) : ''
+                appt.dayTimes && Object.keys(appt.dayTimes).length > 0 ? JSON.stringify(appt.dayTimes) : '',
+                appt.dateTimes && Object.keys(appt.dateTimes).length > 0 ? JSON.stringify(appt.dateTimes) : ''
             ]);
         });
 
@@ -569,15 +579,15 @@ export const buildSheetRowsFromStore = (
             const dc = a.dateStr.localeCompare(b.dateStr);
             if (dc !== 0) return dc;
             const dow = Logic.parseLocalDate(a.dateStr).getDay();
-            const ta = Logic.getEffectiveTime(a.appt, dow);
-            const tb = Logic.getEffectiveTime(b.appt, dow);
+            const ta = Logic.getEffectiveTime(a.appt, dow, a.dateStr);
+            const tb = Logic.getEffectiveTime(b.appt, dow, b.dateStr);
             return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
         });
 
         scheduleEntries.forEach(({ dateStr, appt, lessonNum, isSub }) => {
             generatedCount++;
             const d = Logic.parseLocalDate(dateStr);
-            const eff = Logic.getEffectiveTime(appt, d.getDay());
+            const eff = Logic.getEffectiveTime(appt, d.getDay(), dateStr);
             const endTotalM = eff.startHour * 60 + eff.startMinute + eff.durationMinutes;
             generatedRows.push([
                 yearNum,
@@ -790,6 +800,15 @@ export const pullYearsFromSheet = async (
                         if (!raw) return undefined;
                         try {
                             return Logic.sanitizeDayTimes(JSON.parse(raw));
+                        } catch {
+                            return undefined;
+                        }
+                    })(),
+                    dateTimes: (() => {
+                        const raw = String(get(row, 'dateTimes')).trim();
+                        if (!raw) return undefined;
+                        try {
+                            return Logic.sanitizeDateTimes(JSON.parse(raw));
                         } catch {
                             return undefined;
                         }

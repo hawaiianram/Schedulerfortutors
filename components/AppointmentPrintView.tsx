@@ -77,15 +77,15 @@ export const AppointmentPrintView: React.FC<Props> = ({
             } else if (activeItems.length > 0) {
                 status = 'Lesson';
                 items = activeItems.map(item => {
-                    const eff = Logic.getEffectiveTime(item.appt, dayOfWeek);
+                    const eff = Logic.getEffectiveTime(item.appt, dayOfWeek, dateStr);
                     return {
                         appt: item.appt,
                         isSub: item.isSub,
                         timeStr: Logic.formatTime(eff.startHour, eff.startMinute)
                     };
                 }).sort((a, b) => {
-                    const ta = Logic.getEffectiveTime(a.appt!, dayOfWeek);
-                    const tb = Logic.getEffectiveTime(b.appt!, dayOfWeek);
+                    const ta = Logic.getEffectiveTime(a.appt!, dayOfWeek, dateStr);
+                    const tb = Logic.getEffectiveTime(b.appt!, dayOfWeek, dateStr);
                     return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
                 });
             } else {
@@ -101,12 +101,12 @@ export const AppointmentPrintView: React.FC<Props> = ({
 
                 if (outsideActiveAppts.length > 0) {
                     for (const pot of potentialAppts) {
-                        const potEff = Logic.getEffectiveTime(pot, dayOfWeek);
+                        const potEff = Logic.getEffectiveTime(pot, dayOfWeek, dateStr);
                         const startA = potEff.startHour * 60 + potEff.startMinute;
                         const endA = startA + potEff.durationMinutes;
 
                         for (const out of outsideActiveAppts) {
-                            const outEff = Logic.getEffectiveTime(out, dayOfWeek);
+                            const outEff = Logic.getEffectiveTime(out, dayOfWeek, dateStr);
                             const startB = outEff.startHour * 60 + outEff.startMinute;
                             const endB = startB + outEff.durationMinutes;
 

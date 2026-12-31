@@ -2,7 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
     getAuth,
     setPersistence,
-    browserSessionPersistence,
+    browserLocalPersistence,
     signInWithEmailAndPassword,
     sendPasswordResetEmail,
     signInWithPopup,
@@ -24,15 +24,25 @@ export const SHEETS_SCOPES = GOOGLE_SCOPES;
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
-// Keep app sign-in scoped to the current browser tab/session so closing the tab re-locks the app.
-const persistenceReady = setPersistence(auth, browserSessionPersistence).catch(() => {});
+// Remember sign-in across browser tabs/restarts so users aren't forced through email+password every visit.
+// Google Workspace OAuth access tokens still live strictly in memory only.
+const persistenceReady = setPersistence(auth, browserLocalPersistence).catch(() => {});
 
-const provider = new GoogleAuthProvider();
-GOOGLE_SCOPES.forEach(scope => provider.addScope(scope));
-provider.setCustomParameters({
-    prompt: 'consent',
-    include_granted_scopes: 'true'
-});
+const buildGoogleProvider = (opts?: { loginHint?: string; prompt?: 'select_account' | 'consent' }) => {
+    const provider = new GoogleAuthProvider();
+    GOOGLE_SCOPES.forEach(scope => provider.addScope(scope));
+    const params: Record<string, string> = {
+        include_granted_scopes: 'true'
+    };
+    if (opts?.loginHint) {
+        params.login_hint = opts.loginHint;
+    }
+    if (opts?.prompt) {
+        params.prompt = opts.prompt;
+    }
+    provider.setCustomParameters(params);
+    return provider;
+};
 
 // Keep Google Workspace OAuth access token strictly in memory (never localStorage/sessionStorage).
 let isSigningIn = false;
@@ -82,7 +92,14 @@ export const requestPasswordReset = async (email: string): Promise<void> => {
     await sendPasswordResetEmail(auth, email.trim());
 };
 
-export const googleSignIn = async (): Promise<{ user: User; accessToken: string }> => {
+export interface GoogleSignInOptions {
+    switchAccount?: boolean;
+    forceConsent?: boolean;
+}
+
+export const googleSignIn = async (
+    options?: GoogleSignInOptions
+): Promise<{ user: User; accessToken: string }> => {
     await persistenceReady;
     try {
         isSigningIn = true;
@@ -91,8 +108,21 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
             currentUser?.providerData.some(p => p.providerId === GoogleAuthProvider.PROVIDER_ID)
         );
 
+        // Only prompt for account selection or consent when explicitly requested.
+        // Default flow skips prompt:'consent' so previously granted permissions are reused smoothly.
+        const provider = buildGoogleProvider({
+            loginHint: !options?.switchAccount && currentUser?.email ? currentUser.email : undefined,
+            prompt: options?.switchAccount
+                ? 'select_account'
+                : options?.forceConsent
+                    ? 'consent'
+                    : undefined
+        });
+
         let result;
-        if (currentUser && hasGoogleLinked) {
+        if (options?.switchAccount) {
+            result = await signInWithPopup(auth, provider);
+        } else if (currentUser && hasGoogleLinked) {
             try {
                 result = await reauthenticateWithPopup(currentUser, provider);
             } catch (err: unknown) {

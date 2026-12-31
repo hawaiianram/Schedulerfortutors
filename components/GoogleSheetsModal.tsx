@@ -484,12 +484,33 @@ export const GoogleSheetsModal: React.FC<Props> = ({
                                     <span className="text-[#53657D]">{t.sheets_connected_account}</span>
                                     <strong className="truncate max-w-[260px]">{user?.email || user?.displayName || 'Google'}</strong>
                                 </div>
-                                <button
-                                    onClick={handleSignOut}
-                                    className="flex items-center gap-1 text-[#53657D] hover:text-[#D1335B] font-bold px-2 py-1 rounded hover:bg-white transition-colors"
-                                >
-                                    <LogOut size={13} /> {t.sheets_sign_out}
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={async () => {
+                                            setIsLoggingIn(true);
+                                            setErrorMsg(null);
+                                            try {
+                                                const result = await googleSignIn({ switchAccount: true });
+                                                onAuthChange(result.user, result.accessToken);
+                                            } catch {
+                                                setAuthNotice('Sign-in was cancelled or blocked. Please allow pop-ups and try again.');
+                                            } finally {
+                                                setIsLoggingIn(false);
+                                            }
+                                        }}
+                                        disabled={isLoggingIn}
+                                        className="text-[#0081D5] hover:underline font-bold px-2 py-1 rounded hover:bg-white transition-colors"
+                                    >
+                                        {lang === 'ja' ? 'アカウント切替' : 'Switch account'}
+                                    </button>
+                                    <button
+                                        onClick={handleSignOut}
+                                        className="flex items-center gap-1 text-[#53657D] hover:text-[#D1335B] font-bold px-2 py-1 rounded hover:bg-white transition-colors"
+                                    >
+                                        <LogOut size={13} /> {t.sheets_sign_out}
+                                    </button>
+                                </div>
                             </div>
 
                             {(errorMsg || syncError) && (

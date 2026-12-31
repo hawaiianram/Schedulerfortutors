@@ -279,7 +279,7 @@ const buildEventPayload = (
     }
     const description = descLines.join('\n');
     const location = (appt.location || client?.defaultLocation || '').trim() || undefined;
-    const eff = Logic.getEffectiveTime(appt, Logic.parseLocalDate(dateStr).getDay());
+    const eff = Logic.getEffectiveTime(appt, Logic.parseLocalDate(dateStr).getDay(), dateStr);
     const duration = Math.max(5, eff.durationMinutes || 45);
     const startDT = buildLocalDateTimeIso(dateStr, eff.startHour, eff.startMinute, 0);
     const endDT = buildLocalDateTimeIso(dateStr, eff.startHour, eff.startMinute, duration);

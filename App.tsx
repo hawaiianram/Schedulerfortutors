@@ -13,7 +13,7 @@ import { Logic } from './utils/helpers';
 import { DayColumn } from './components/DayColumn';
 import type { LinkedSheetInfo, SyncStatus } from './components/GoogleSheetsModal';
 import { User } from 'firebase/auth';
-import { initGoogleAuth, clearAccessToken, appSignOut } from './utils/googleAuth';
+import { initGoogleAuth, clearAccessToken, appSignOut, googleSignIn } from './utils/googleAuth';
 import { AuthGate } from './components/AuthGate';
 import {
     computeSyncFingerprint,
@@ -42,7 +42,10 @@ import {
     Keyboard,
     X,
     Loader2,
-    Lock
+    Lock,
+    ChevronDown,
+    MoreHorizontal,
+    RefreshCw
 } from 'lucide-react';
 import { initialData } from './data';
 
@@ -179,10 +182,13 @@ const Header = ({
     onClear,
     onOpenSheets,
     onOpenCalendarSync,
+    onReconnectGoogle,
     onJumpToConflict,
     onOpenShortcuts,
     onLock,
     isSheetLinked,
+    hasGoogleToken,
+    googleEmail,
     syncStatus,
     lang,
     setLang
@@ -199,145 +205,280 @@ const Header = ({
     onClear: () => void;
     onOpenSheets: () => void;
     onOpenCalendarSync: () => void;
+    onReconnectGoogle: () => void;
     onJumpToConflict: () => void;
     onOpenShortcuts: () => void;
     onLock: () => void;
     isSheetLinked: boolean;
+    hasGoogleToken: boolean;
+    googleEmail?: string | null;
     syncStatus: SyncStatus;
     lang: Language;
     setLang: (l: Language) => void;
 }) => {
     const t = CONSTANTS.TRANSLATIONS[lang];
+    const [openMenu, setOpenMenu] = useState<'sync' | 'tools' | null>(null);
+    const menuAreaRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!openMenu) return;
+        const onDown = (e: MouseEvent) => {
+            if (!menuAreaRef.current?.contains(e.target as Node)) {
+                setOpenMenu(null);
+            }
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setOpenMenu(null);
+        };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, [openMenu]);
+
+    const syncStatusLabel = (() => {
+        if (!hasGoogleToken) return lang === 'ja' ? '未接続' : 'Reconnect';
+        if (syncStatus === 'syncing') return lang === 'ja' ? '同期中' : 'Syncing';
+        if (syncStatus === 'conflict') return lang === 'ja' ? '要確認' : 'Conflict';
+        if (syncStatus === 'error') return lang === 'ja' ? 'エラー' : 'Error';
+        if (isSheetLinked && syncStatus === 'synced') return lang === 'ja' ? '同期済' : 'Synced';
+        return lang === 'ja' ? '接続中' : 'Ready';
+    })();
+
+    const syncDotColor =
+        !hasGoogleToken
+            ? 'bg-[#FF9947]'
+            : syncStatus === 'syncing'
+                ? 'bg-[#0081D5] animate-pulse'
+                : syncStatus === 'conflict' || syncStatus === 'error'
+                    ? 'bg-[#D1335B]'
+                    : isSheetLinked
+                        ? 'bg-[#0F9D58]'
+                        : 'bg-[#0081D5]';
+
     return (
-        <header className="bg-white border-b border-[#ADB9C9] px-2.5 sm:px-4 lg:px-6 py-2 lg:py-3 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2.5 lg:gap-3 shadow-sm z-30 relative no-print">
-            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1 sm:flex-initial">
-                <div className="bg-[#0081D5] p-1 sm:p-1.5 lg:p-2 rounded-lg text-white flex-shrink-0">
-                    <Calendar size={16} className="lg:w-5 lg:h-5" />
+        <header className="bg-white border-b border-[#ADB9C9] px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-4 shadow-sm z-30 relative no-print">
+            {/* Zone 1: Brand & Academic Year */}
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div className="bg-[#0081D5] p-1.5 rounded-lg text-white flex-shrink-0">
+                    <Calendar size={17} />
                 </div>
                 <div className="min-w-0">
-                    <h1 className="text-xs sm:text-base lg:text-xl font-brand font-medium text-[#0081D5] leading-tight truncate">
+                    <h1 className="text-sm sm:text-base lg:text-lg font-brand font-medium text-[#0081D5] leading-tight truncate whitespace-nowrap">
                         Yearly Scheduler for Tutors
                     </h1>
-                    <p className="hidden sm:block text-[10px] lg:text-xs text-[#53657D] truncate">
+                    <p className="hidden xl:block text-[11px] text-[#53657D] leading-tight truncate">
                         {Logic.formatAcademicYearHeader(activeYear, lang)}
                     </p>
                 </div>
-
-                {/* Academic Year Switcher */}
-                <div className="flex items-center gap-1 sm:gap-1.5 ml-1 sm:ml-2 pl-1.5 sm:pl-3 border-l border-[#ADB9C9] flex-shrink-0">
-                    <select
-                        value={activeYear}
-                        onChange={(e) => onSelectYear(Number(e.target.value))}
-                        aria-label={t.acad_year}
-                        className="bg-[#EBEFF3] border border-[#ADB9C9] rounded-md sm:rounded-lg px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs lg:text-sm font-bold text-[#374355] hover:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5] outline-none cursor-pointer"
-                    >
-                        {availableYears.map(y => (
-                            <option key={y} value={y}>
-                                {Logic.formatAcademicYear(y)}
-                            </option>
-                        ))}
-                    </select>
-                    <button
-                        onClick={onOpenRollover}
-                        title={t.prepare_next_year}
-                        className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 transition-colors whitespace-nowrap"
-                    >
-                        <CalendarPlus size={15} />
-                        <span className="hidden xl:inline">{t.prepare_next_year}</span>
-                    </button>
-                </div>
+                <select
+                    value={activeYear}
+                    onChange={(e) => onSelectYear(Number(e.target.value))}
+                    aria-label={t.acad_year}
+                    className="ml-1 bg-[#EBEFF3] border border-[#ADB9C9] rounded-lg px-2 py-1 text-xs font-bold text-[#374355] hover:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5] outline-none cursor-pointer tabular-nums flex-shrink-0"
+                >
+                    {availableYears.map(y => (
+                        <option key={y} value={y}>
+                            {Logic.formatAcademicYear(y)}
+                        </option>
+                    ))}
+                </select>
             </div>
 
-            <div className="flex items-center gap-1 sm:gap-1.5 lg:gap-3 flex-wrap w-full sm:w-auto justify-between sm:justify-end">
+            {/* Zone 2: Unified View Switcher */}
+            <nav className="bg-[#EBEFF3] p-0.5 rounded-lg flex items-center order-3 sm:order-2 w-full sm:w-auto justify-center" aria-label="Primary views">
+                <button
+                    type="button"
+                    onClick={() => setCurrentView('Planner')}
+                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 ${currentView === 'Planner' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                >
+                    <LayoutGrid size={14} /> {t.weekly}
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setCurrentView('Calendar')}
+                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 ${currentView === 'Calendar' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                >
+                    <Calendar size={14} /> {t.yearly}
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setCurrentView('Reports')}
+                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 ${currentView === 'Reports' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                >
+                    <FileSpreadsheet size={14} /> {t.reports}
+                </button>
+            </nav>
+
+            {/* Zone 3: Conflicts, Sync menu & Tools menu */}
+            <div ref={menuAreaRef} className="flex items-center gap-1.5 sm:gap-2 order-2 sm:order-3 relative flex-shrink-0">
                 {hasConflict && (
                     <button
                         type="button"
                         onClick={onJumpToConflict}
                         title={t.conflicts_found_hint}
-                        className="flex items-center gap-1 bg-[#D1335B]/10 hover:bg-[#D1335B]/20 text-[#D1335B] border border-[#D1335B]/30 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-bold animate-pulse transition-colors"
+                        className="flex items-center gap-1 bg-[#D1335B]/10 hover:bg-[#D1335B]/20 text-[#D1335B] border border-[#D1335B]/30 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0"
                     >
                         <AlertTriangle size={13} />
-                        <span className="hidden sm:inline">{t.conflicts}</span>
+                        <span className="hidden md:inline">{t.conflicts}</span>
                     </button>
                 )}
 
-                <div className="bg-[#EBEFF3] p-0.5 sm:p-1 rounded-md sm:rounded-lg flex">
-                    <button onClick={() => setCurrentView('Planner')} className={`flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs lg:text-sm font-medium rounded ${currentView === 'Planner' ? 'bg-white shadow text-[#0081D5]' : 'text-[#8393A7] hover:text-[#374355]'}`}>
-                        <LayoutGrid size={13} className="sm:w-[15px] sm:h-[15px]" /> {t.weekly}
+                {/* Sync dropdown */}
+                <div className="relative">
+                    <button
+                        type="button"
+                        onClick={() => setOpenMenu(m => m === 'sync' ? null : 'sync')}
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap shrink-0 ${
+                            syncStatus === 'conflict' || syncStatus === 'error'
+                                ? 'border-[#D1335B]/45 bg-[#D1335B]/10 text-[#D1335B]'
+                                : !hasGoogleToken
+                                    ? 'border-[#FF9947]/50 bg-[#FF9947]/10 text-[#92400E]'
+                                    : 'border-[#ADB9C9] bg-white hover:bg-[#EBEFF3]/60 text-[#374355]'
+                        }`}
+                    >
+                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${syncDotColor}`} />
+                        <span>{lang === 'ja' ? '同期' : 'Sync'}</span>
+                        <span className="hidden lg:inline font-medium opacity-75">· {syncStatusLabel}</span>
+                        <ChevronDown size={13} className="opacity-70" />
                     </button>
-                    <button onClick={() => setCurrentView('Calendar')} className={`flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs lg:text-sm font-medium rounded ${currentView === 'Calendar' ? 'bg-white shadow text-[#0081D5]' : 'text-[#8393A7] hover:text-[#374355]'}`}>
-                        <Calendar size={13} className="sm:w-[15px] sm:h-[15px]" /> {t.yearly}
-                    </button>
-                </div>
 
-                <div className="h-6 w-px bg-[#ADB9C9] mx-0.5 hidden lg:block"></div>
+                    {openMenu === 'sync' && (
+                        <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-[#ADB9C9] py-1.5 z-50 text-xs">
+                            <div className="px-3.5 py-2 border-b border-[#EBEFF3]">
+                                <div className="font-bold text-[#374355]">
+                                    {hasGoogleToken
+                                        ? (googleEmail || (lang === 'ja' ? 'Google 接続済み' : 'Google connected'))
+                                        : (lang === 'ja' ? 'Google 同期はオフラインです' : 'Google sync paused')}
+                                </div>
+                                <div className="text-[11px] text-[#53657D] mt-0.5">{syncStatusLabel}</div>
+                            </div>
 
-                {/* Desktop-only backup / restore / clear controls */}
-                <div className="hidden lg:flex gap-1">
-                    <button onClick={onBackup} title={t.backup_data} className="p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg">
-                        <Save size={17} />
-                    </button>
-                    <label title={t.restore_data} className="p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg cursor-pointer">
-                        <Upload size={17} />
-                        <input type="file" accept=".json" onChange={onRestore} className="hidden" />
-                    </label>
-                    <button onClick={onClear} title={t.clear_data} className="p-2 text-[#D1335B] hover:bg-[#D1335B]/10 rounded-lg">
-                        <Trash2 size={17} />
-                    </button>
-                </div>
+                            {!hasGoogleToken && (
+                                <button
+                                    type="button"
+                                    onClick={() => { setOpenMenu(null); onReconnectGoogle(); }}
+                                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left font-bold text-[#0081D5] hover:bg-[#0081D5]/10 transition-colors"
+                                >
+                                    <RefreshCw size={14} />
+                                    <span>{lang === 'ja' ? 'Google にワンクリック再接続' : 'Reconnect Google (1 click)'}</span>
+                                </button>
+                            )}
 
-                <button
-                    onClick={onOpenSheets}
-                    title={t.sheets_title}
-                    className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap ${syncStatus === 'conflict' || syncStatus === 'error' ? 'border-[#D1335B]/50 text-[#D1335B] bg-[#D1335B]/10 hover:bg-[#D1335B]/20' : 'border-[#0F9D58]/40 text-[#0F9D58] bg-[#0F9D58]/10 hover:bg-[#0F9D58]/20'}`}
-                >
-                    <FileSpreadsheet size={15} />
-                    <span className="hidden xl:inline">{t.sheets_btn}</span>
-                    {isSheetLinked && (
-                        <span
-                            className={`w-2 h-2 rounded-full ring-2 ring-white ${
-                                syncStatus === 'syncing'
-                                    ? 'bg-[#0081D5] animate-pulse'
-                                    : syncStatus === 'conflict' || syncStatus === 'error'
-                                        ? 'bg-[#D1335B]'
-                                        : syncStatus === 'needs_auth'
-                                            ? 'bg-[#FF9947]'
-                                            : 'bg-[#0F9D58]'
-                            }`}
-                        />
+                            <button
+                                type="button"
+                                onClick={() => { setOpenMenu(null); onOpenSheets(); }}
+                                className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left font-bold text-[#374355] hover:bg-[#EBEFF3] transition-colors"
+                            >
+                                <FileSpreadsheet size={15} className="text-[#0F9D58]" />
+                                <div className="min-w-0 flex-1">
+                                    <div>{t.sheets_btn}</div>
+                                    <div className="text-[10px] font-medium text-[#53657D] truncate">
+                                        {isSheetLinked ? (lang === 'ja' ? 'リンク済み' : 'Spreadsheet linked') : (lang === 'ja' ? '未リンク' : 'Not linked yet')}
+                                    </div>
+                                </div>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => { setOpenMenu(null); onOpenCalendarSync(); }}
+                                className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left font-bold text-[#374355] hover:bg-[#EBEFF3] transition-colors"
+                            >
+                                <Calendar size={15} className="text-[#0081D5]" />
+                                <div>
+                                    <div>{t.gcal_btn}</div>
+                                    <div className="text-[10px] font-medium text-[#53657D]">
+                                        {lang === 'ja' ? 'レッスン予定をカレンダーへ反映' : 'Preview & push lesson events'}
+                                    </div>
+                                </div>
+                            </button>
+                        </div>
                     )}
-                </button>
+                </div>
 
-                <button
-                    onClick={onOpenCalendarSync}
-                    title={t.gcal_title}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#0081D5]/40 text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 transition-colors whitespace-nowrap"
-                >
-                    <Calendar size={15} />
-                    <span className="hidden xl:inline">{t.gcal_btn}</span>
-                </button>
+                {/* Tools / More menu */}
+                <div className="relative">
+                    <button
+                        type="button"
+                        onClick={() => setOpenMenu(m => m === 'tools' ? null : 'tools')}
+                        title={lang === 'ja' ? 'ツール・設定' : 'Tools & settings'}
+                        aria-label={lang === 'ja' ? 'ツール・設定' : 'Tools & settings'}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#ADB9C9] bg-white hover:bg-[#EBEFF3]/60 text-[#374355] transition-colors whitespace-nowrap shrink-0"
+                    >
+                        <MoreHorizontal size={15} />
+                        <span className="hidden md:inline">{lang === 'ja' ? 'メニュー' : 'Menu'}</span>
+                    </button>
 
-                <button onClick={onOpenShortcuts} title={t.shortcuts_title} className="hidden lg:flex p-2 text-[#53657D] hover:bg-[#EBEFF3] rounded-lg items-center">
-                    <Keyboard size={17} />
-                </button>
-
-                <button onClick={() => setLang(lang === 'en' ? 'ja' : 'en')} className="p-1 sm:p-1.5 lg:p-2 text-[#0081D5] hover:bg-[#0081D5]/10 rounded-md sm:rounded-lg flex items-center gap-1 font-bold text-[11px] sm:text-xs lg:text-sm">
-                    <Globe size={14} className="sm:w-4 sm:h-4" /> {lang === 'en' ? 'EN' : 'JP'}
-                </button>
-
-                <button onClick={() => setCurrentView('Reports')} className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 lg:py-2 rounded-md sm:rounded-lg text-[11px] sm:text-xs lg:text-sm shadow-sm hover:bg-gray-50 ${currentView === 'Reports' ? 'bg-[#374355] text-white hover:bg-[#3D4D65]' : 'bg-white text-[#374355] border border-[#ADB9C9]'}`}>
-                    <FileSpreadsheet size={13} className="sm:w-[14px] sm:h-[14px]" /> {t.reports}
-                </button>
-
-                <button
-                    type="button"
-                    onClick={onLock}
-                    title={t.auth_lock_title}
-                    aria-label={t.auth_lock_btn}
-                    className="p-1.5 sm:p-2 text-[#53657D] hover:text-[#D1335B] hover:bg-[#D1335B]/10 rounded-md sm:rounded-lg transition-colors"
-                >
-                    <Lock size={15} className="sm:w-[17px] sm:h-[17px]" />
-                </button>
+                    {openMenu === 'tools' && (
+                        <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-[#ADB9C9] py-1.5 z-50 text-xs">
+                            <button
+                                type="button"
+                                onClick={() => { setOpenMenu(null); onOpenRollover(); }}
+                                className="w-full px-3.5 py-2 flex items-center gap-2.5 text-left font-medium text-[#374355] hover:bg-[#EBEFF3]"
+                            >
+                                <CalendarPlus size={14} className="text-[#0081D5]" />
+                                <span>{t.prepare_next_year}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => { setOpenMenu(null); onBackup(); }}
+                                className="w-full px-3.5 py-2 flex items-center gap-2.5 text-left font-medium text-[#374355] hover:bg-[#EBEFF3]"
+                            >
+                                <Save size={14} className="text-[#53657D]" />
+                                <span>{t.backup_data}</span>
+                            </button>
+                            <label className="w-full px-3.5 py-2 flex items-center gap-2.5 text-left font-medium text-[#374355] hover:bg-[#EBEFF3] cursor-pointer">
+                                <Upload size={14} className="text-[#53657D]" />
+                                <span>{t.restore_data}</span>
+                                <input
+                                    type="file"
+                                    accept=".json"
+                                    onChange={(e) => { setOpenMenu(null); onRestore(e); }}
+                                    className="hidden"
+                                />
+                            </label>
+                            <div className="my-1 border-t border-[#EBEFF3]" />
+                            <button
+                                type="button"
+                                onClick={() => { setOpenMenu(null); setLang(lang === 'en' ? 'ja' : 'en'); }}
+                                className="w-full px-3.5 py-2 flex items-center justify-between text-left font-medium text-[#374355] hover:bg-[#EBEFF3]"
+                            >
+                                <span className="flex items-center gap-2.5">
+                                    <Globe size={14} className="text-[#0081D5]" />
+                                    <span>{lang === 'ja' ? '言語 (Language)' : 'Language'}</span>
+                                </span>
+                                <span className="font-bold text-[#0081D5]">{lang === 'en' ? 'EN → JP' : 'JP → EN'}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => { setOpenMenu(null); onOpenShortcuts(); }}
+                                className="w-full px-3.5 py-2 flex items-center gap-2.5 text-left font-medium text-[#374355] hover:bg-[#EBEFF3]"
+                            >
+                                <Keyboard size={14} className="text-[#53657D]" />
+                                <span>{t.shortcuts_title}</span>
+                            </button>
+                            <div className="my-1 border-t border-[#EBEFF3]" />
+                            <button
+                                type="button"
+                                onClick={() => { setOpenMenu(null); onClear(); }}
+                                className="w-full px-3.5 py-2 flex items-center gap-2.5 text-left font-medium text-[#D1335B] hover:bg-[#D1335B]/10"
+                            >
+                                <Trash2 size={14} />
+                                <span>{t.clear_data}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => { setOpenMenu(null); onLock(); }}
+                                className="w-full px-3.5 py-2 flex items-center gap-2.5 text-left font-medium text-[#53657D] hover:bg-[#EBEFF3]"
+                            >
+                                <Lock size={14} />
+                                <span>{lang === 'ja' ? 'サインアウト' : 'Sign out'}</span>
+                            </button>
+                        </div>
+                    )}
+                </div>
             </div>
         </header>
     );
@@ -387,10 +528,10 @@ export default function App() {
     const [googleToken, setGoogleToken] = useState<string | null>(null);
     const [isCheckingAuth, setIsCheckingAuth] = useState(true);
     const [needsAuth, setNeedsAuth] = useState(true);
+    const [allowLocalSession, setAllowLocalSession] = useState(false);
     const [isPostLoginSheetsPrompt, setIsPostLoginSheetsPrompt] = useState(false);
     const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
     const [syncError, setSyncError] = useState<string | null>(null);
-    const hasPromptedSheetsRef = useRef(false);
 
     const syncInFlightRef = useRef(false);
     const skipNextAutoPushRef = useRef(false);
@@ -441,7 +582,7 @@ export default function App() {
             setIsCheckingAuth(false);
 
             if (!signedInAppUser) {
-                hasPromptedSheetsRef.current = false;
+                setAllowLocalSession(false);
                 setIsPostLoginSheetsPrompt(false);
                 setIsSheetsModalOpen(false);
                 setSyncStatus('idle');
@@ -451,27 +592,45 @@ export default function App() {
             if (accessToken) {
                 setSyncError(null);
                 setSyncStatus(prev => (prev === 'needs_auth' ? 'idle' : prev));
-            } else {
-                if (linkedSheetRef.current?.autoSync) {
-                    setSyncStatus('needs_auth');
-                }
-                if (!hasPromptedSheetsRef.current) {
-                    hasPromptedSheetsRef.current = true;
-                    setIsPostLoginSheetsPrompt(true);
-                    setIsSheetsModalOpen(true);
-                }
+            } else if (linkedSheetRef.current?.autoSync) {
+                setSyncStatus('needs_auth');
             }
         });
         return unsubscribe;
     }, []);
 
-    const handleUnlocked = (user: User) => {
+    const handleUnlocked = (user: User, accessToken?: string | null) => {
         setAppUser(user);
         setIsCheckingAuth(false);
-        setNeedsAuth(true);
-        hasPromptedSheetsRef.current = true;
-        setIsPostLoginSheetsPrompt(true);
-        setIsSheetsModalOpen(true);
+        if (accessToken) {
+            setGoogleUser(user);
+            setGoogleToken(accessToken);
+            setNeedsAuth(false);
+            setAllowLocalSession(false);
+            setSyncError(null);
+            setSyncStatus(prev => (prev === 'needs_auth' ? 'idle' : prev));
+        } else {
+            // Email/password sign-in opens the scheduler directly without hijacking the screen with a second popup.
+            setAllowLocalSession(true);
+            setNeedsAuth(true);
+        }
+        setIsPostLoginSheetsPrompt(false);
+    };
+
+    const handleReconnectGoogle = async () => {
+        try {
+            const result = await googleSignIn();
+            setAppUser(result.user);
+            setGoogleUser(result.user);
+            setGoogleToken(result.accessToken);
+            setNeedsAuth(false);
+            setAllowLocalSession(false);
+            setSyncError(null);
+            setSyncStatus(prev => (prev === 'needs_auth' ? 'idle' : prev));
+            showToast(lang === 'ja' ? 'Google アカウントに再接続しました' : 'Reconnected to Google', 'success');
+        } catch {
+            showToast(lang === 'ja' ? '接続がキャンセルされました' : 'Google sign-in was cancelled', 'error');
+        }
     };
 
     const handleLockApp = async () => {
@@ -480,11 +639,11 @@ export default function App() {
         } catch {
             clearAccessToken();
         }
-        hasPromptedSheetsRef.current = false;
         setAppUser(null);
         setGoogleUser(null);
         setGoogleToken(null);
         setNeedsAuth(true);
+        setAllowLocalSession(false);
         setIsPostLoginSheetsPrompt(false);
         setIsSheetsModalOpen(false);
         setPrintingAppts(null);
@@ -1482,8 +1641,16 @@ export default function App() {
         );
     }
 
-    if (!appUser) {
-        return <AuthGate lang={lang} setLang={setLang} onUnlocked={handleUnlocked} />;
+    if (!appUser || (needsAuth && !allowLocalSession)) {
+        return (
+            <AuthGate
+                lang={lang}
+                setLang={setLang}
+                rememberedUser={appUser}
+                onUnlocked={handleUnlocked}
+                onContinueLocal={() => setAllowLocalSession(true)}
+            />
+        );
     }
 
     if (printingAppts) {
@@ -1532,10 +1699,13 @@ export default function App() {
                 onClear={() => setIsClearModalOpen(true)}
                 onOpenSheets={() => { setIsPostLoginSheetsPrompt(false); setIsSheetsModalOpen(true); }}
                 onOpenCalendarSync={() => setIsCalendarModalOpen(true)}
+                onReconnectGoogle={handleReconnectGoogle}
                 onJumpToConflict={handleJumpToFirstConflict}
                 onOpenShortcuts={() => setIsShortcutsOpen(true)}
                 onLock={handleLockApp}
                 isSheetLinked={Boolean(linkedSheet)}
+                hasGoogleToken={Boolean(googleToken)}
+                googleEmail={googleUser?.email || appUser?.email}
                 syncStatus={syncStatus}
                 lang={lang}
                 setLang={setLang}

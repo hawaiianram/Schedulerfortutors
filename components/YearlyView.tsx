@@ -24,10 +24,13 @@ import {
     CalendarOff,
     Trash2,
     Send,
-    Building2
+    Building2,
+    ArrowRightLeft,
+    Clock
 } from 'lucide-react';
 import { SubstituteModal } from './SubstituteModal';
 import { MiniCalendarDatePicker } from './MiniCalendarDatePicker';
+import { RescheduleDatePanel } from './RescheduleDatePanel';
 
 type SortOption =
     | 'title_asc'
@@ -74,6 +77,7 @@ export const YearlyView: React.FC<Props> = ({
     lang
 }) => {
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
+    const [rescheduleApptId, setRescheduleApptId] = useState<string | null>(null);
     const [subTarget, setSubTarget] = useState<{ appt: Appointment; dateStr: string } | null>(null);
     const [subNameDrafts, setSubNameDrafts] = useState<Record<string, string>>({});
     const [showQuickEventForm, setShowQuickEventForm] = useState(false);
@@ -450,8 +454,8 @@ export const YearlyView: React.FC<Props> = ({
             if (list.length <= 1) return false;
             const dow = Logic.parseLocalDate(dateStr).getDay();
             const sorted = [...list].sort((a, b) => {
-                const ta = Logic.getEffectiveTime(a, dow);
-                const tb = Logic.getEffectiveTime(b, dow);
+                const ta = Logic.getEffectiveTime(a, dow, dateStr);
+                const tb = Logic.getEffectiveTime(b, dow, dateStr);
                 return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
             });
             for (let i = 0; i < sorted.length - 1; i++) {
@@ -459,8 +463,8 @@ export const YearlyView: React.FC<Props> = ({
                 const isSubB = sorted[i + 1].isSubstitute || (sorted[i + 1].substituteDates && sorted[i + 1].substituteDates.includes(dateStr));
                 if (isSubA || isSubB) continue;
 
-                const ta = Logic.getEffectiveTime(sorted[i], dow);
-                const tb = Logic.getEffectiveTime(sorted[i + 1], dow);
+                const ta = Logic.getEffectiveTime(sorted[i], dow, dateStr);
+                const tb = Logic.getEffectiveTime(sorted[i + 1], dow, dateStr);
                 const endA = ta.startHour * 60 + ta.startMinute + ta.durationMinutes;
                 const startB = tb.startHour * 60 + tb.startMinute;
                 if (startB < endA) return true;
@@ -1237,12 +1241,13 @@ export const YearlyView: React.FC<Props> = ({
                                         });
 
                                         const selectedDow = selectedDateObj.getDay();
-                                        const myEff = Logic.getEffectiveTime(appt, selectedDow);
+                                        const myEff = Logic.getEffectiveTime(appt, selectedDow, selectedDate);
+                                        const isCustomTime = Logic.hasCustomDateTime(appt, selectedDate);
                                         const myStart = myEff.startHour * 60 + myEff.startMinute;
                                         const myEnd = myStart + myEff.durationMinutes;
 
                                         const isClashing = isScheduled && !isSub && activeOthers.some(other => {
-                                            const oEff = Logic.getEffectiveTime(other, selectedDow);
+                                            const oEff = Logic.getEffectiveTime(other, selectedDow, selectedDate);
                                             const otherStart = oEff.startHour * 60 + oEff.startMinute;
                                             const otherEnd = otherStart + oEff.durationMinutes;
                                             return myStart < otherEnd && myEnd > otherStart;
@@ -1260,8 +1265,13 @@ export const YearlyView: React.FC<Props> = ({
                                                         ></div>
                                                         <div>
                                                             <div className={`font-bold text-sm truncate ${!isScheduled ? 'text-[#C9D3DF] line-through' : 'text-[#374355]'}`}>{appt.title}</div>
-                                                            <div className="text-xs text-[#8393A7] flex items-center gap-2">
-                                                                {Logic.formatTime(myEff.startHour, myEff.startMinute)}
+                                                            <div className="text-xs text-[#8393A7] flex items-center flex-wrap gap-2">
+                                                                <span>{Logic.formatTime(myEff.startHour, myEff.startMinute)}</span>
+                                                                {isCustomTime && (
+                                                                    <span className="text-[#92400E] font-bold bg-[#FF9947]/20 px-1.5 rounded inline-flex items-center gap-0.5 text-[10px]">
+                                                                        <Clock size={10} /> {lang === 'ja' ? '時間変更' : 'Custom time'}
+                                                                    </span>
+                                                                )}
                                                                 {isSub && (
                                                                     <span className="text-[#53657D] font-bold bg-[#EBEFF3] px-1 rounded">
                                                                         {appt.substituteTeachers?.[selectedDate] ? `${t.sub_with_name} ${appt.substituteTeachers[selectedDate]}` : t.sub}
@@ -1286,9 +1296,17 @@ export const YearlyView: React.FC<Props> = ({
                                                             <>
                                                                 <button
                                                                     type="button"
+                                                                    onClick={() => setRescheduleApptId(prev => prev === appt.id ? null : appt.id)}
+                                                                    title={lang === 'ja' ? 'この回の日付・時間を変更' : 'Reschedule date or time'}
+                                                                    className={`p-2 rounded transition-colors ${rescheduleApptId === appt.id ? 'bg-[#0081D5] text-white' : 'bg-[#0081D5]/10 text-[#0081D5] hover:bg-[#0081D5]/20'}`}
+                                                                >
+                                                                    <ArrowRightLeft size={15} />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
                                                                     onClick={() => setSubTarget({ appt, dateStr: selectedDate })}
                                                                     title={t.sub_send_btn}
-                                                                    className="p-2 rounded transition-colors bg-[#0081D5]/10 text-[#0081D5] hover:bg-[#0081D5]/20"
+                                                                    className="p-2 rounded transition-colors bg-[#EBEFF3] text-[#53657D] hover:bg-[#C9D3DF]"
                                                                 >
                                                                     <Send size={15} />
                                                                 </button>
@@ -1312,6 +1330,23 @@ export const YearlyView: React.FC<Props> = ({
                                                         </button>
                                                     </div>
                                                 </div>
+                                                {isScheduled && rescheduleApptId === appt.id && (
+                                                    <div className="pt-1">
+                                                        <RescheduleDatePanel
+                                                            appt={appt}
+                                                            fromDateStr={selectedDate}
+                                                            allAppointments={appointments}
+                                                            personalHolidays={effectiveHolidays}
+                                                            academicYearStart={academicYearStart}
+                                                            lang={lang}
+                                                            onConfirm={(toDateStr, timeOverride) => {
+                                                                onUpdateAppt(Logic.moveLessonDate(appt, selectedDate, toDateStr, effectiveHolidays, academicYearStart, timeOverride));
+                                                                setRescheduleApptId(null);
+                                                            }}
+                                                            onCancel={() => setRescheduleApptId(null)}
+                                                        />
+                                                    </div>
+                                                )}
                                                 {isScheduled && isSub && (
                                                     <form
                                                         onSubmit={(e) => {

@@ -229,6 +229,12 @@ export const Logic = {
                 return cleaned ? { dayTimes: cleaned } : {};
             })()
             : {}),
+        ...(raw.dateTimes && typeof raw.dateTimes === 'object'
+            ? (() => {
+                const cleaned = Logic.sanitizeDateTimes(raw.dateTimes);
+                return cleaned ? { dateTimes: cleaned } : {};
+            })()
+            : {}),
         ...(Array.isArray(raw.weeksOfMonth)
             ? (() => {
                 const nums: number[] = raw.weeksOfMonth
@@ -459,10 +465,43 @@ export const Logic = {
         return Object.keys(result).length > 0 ? result : undefined;
     },
 
+    sanitizeDateTimes: (raw: any): Record<string, DayTimeOverride> | undefined => {
+        if (!raw || typeof raw !== 'object') return undefined;
+        const result: Record<string, DayTimeOverride> = {};
+        Object.entries(raw).forEach(([k, v]: [string, any]) => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object') return;
+            const h = Number(v.startHour);
+            const m = Number(v.startMinute);
+            if (!Number.isInteger(h) || h < 0 || h > 23 || !Number.isInteger(m) || m < 0 || m > 59) return;
+            const dur = v.durationMinutes !== undefined ? Number(v.durationMinutes) : undefined;
+            result[k] = {
+                startHour: h,
+                startMinute: m,
+                ...(dur !== undefined && Number.isFinite(dur) && dur >= 5 ? { durationMinutes: Math.min(720, Math.floor(dur)) } : {})
+            };
+        });
+        return Object.keys(result).length > 0 ? result : undefined;
+    },
+
     getEffectiveTime: (
-        appt: { startHour: number; startMinute: number; durationMinutes: number; dayTimes?: Record<number, DayTimeOverride> },
-        dayOfWeek?: number
+        appt: {
+            startHour: number;
+            startMinute: number;
+            durationMinutes: number;
+            dayTimes?: Record<number, DayTimeOverride>;
+            dateTimes?: Record<string, DayTimeOverride>;
+        },
+        dayOfWeek?: number,
+        dateStr?: string
     ): { startHour: number; startMinute: number; durationMinutes: number } => {
+        if (dateStr && appt.dateTimes && appt.dateTimes[dateStr]) {
+            const ov = appt.dateTimes[dateStr];
+            return {
+                startHour: ov.startHour,
+                startMinute: ov.startMinute,
+                durationMinutes: ov.durationMinutes && ov.durationMinutes >= 5 ? ov.durationMinutes : appt.durationMinutes
+            };
+        }
         if (dayOfWeek !== undefined && appt.dayTimes && appt.dayTimes[dayOfWeek]) {
             const ov = appt.dayTimes[dayOfWeek];
             return {
@@ -475,6 +514,62 @@ export const Logic = {
             startHour: appt.startHour,
             startMinute: appt.startMinute,
             durationMinutes: appt.durationMinutes
+        };
+    },
+
+    getNormalTimeForDate: (
+        appt: {
+            startHour: number;
+            startMinute: number;
+            durationMinutes: number;
+            dayTimes?: Record<number, DayTimeOverride>;
+        },
+        dateStr: string
+    ): { startHour: number; startMinute: number; durationMinutes: number } => {
+        const dow = Logic.parseLocalDate(dateStr).getDay();
+        return Logic.getEffectiveTime(appt, dow);
+    },
+
+    hasCustomDateTime: (
+        appt: { dateTimes?: Record<string, DayTimeOverride> },
+        dateStr: string
+    ): boolean => Boolean(dateStr && appt.dateTimes && appt.dateTimes[dateStr]),
+
+    setLessonDateTimeOverride: (
+        appt: Appointment,
+        dateStr: string,
+        timeOverride?: DayTimeOverride | null
+    ): Appointment => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return appt;
+        const nextDateTimes = appt.dateTimes ? { ...appt.dateTimes } : {};
+
+        if (!timeOverride) {
+            delete nextDateTimes[dateStr];
+        } else {
+            const normal = Logic.getNormalTimeForDate(appt, dateStr);
+            const dur = timeOverride.durationMinutes && timeOverride.durationMinutes >= 5
+                ? Math.min(720, Math.floor(timeOverride.durationMinutes))
+                : normal.durationMinutes;
+            const sameAsNormal =
+                timeOverride.startHour === normal.startHour &&
+                timeOverride.startMinute === normal.startMinute &&
+                dur === normal.durationMinutes;
+
+            if (sameAsNormal) {
+                delete nextDateTimes[dateStr];
+            } else {
+                nextDateTimes[dateStr] = {
+                    startHour: Math.min(23, Math.max(0, Math.floor(timeOverride.startHour))),
+                    startMinute: Math.min(59, Math.max(0, Math.floor(timeOverride.startMinute))),
+                    durationMinutes: dur
+                };
+            }
+        }
+
+        const cleaned = Logic.sanitizeDateTimes(nextDateTimes);
+        return {
+            ...appt,
+            ...(cleaned ? { dateTimes: cleaned } : { dateTimes: undefined })
         };
     },
 
@@ -783,7 +878,7 @@ export const Logic = {
                 if (!dateMap.has(dateKey)) {
                     dateMap.set(dateKey, { date: l.date, items: [] });
                 }
-                const eff = Logic.getEffectiveTime(appt, l.date.getDay());
+                const eff = Logic.getEffectiveTime(appt, l.date.getDay(), dateKey);
                 dateMap.get(dateKey)!.items.push({
                     appt,
                     lessonNum: l.lessonNum,
@@ -793,11 +888,11 @@ export const Logic = {
             });
         });
 
-        dateMap.forEach(entry => {
+        dateMap.forEach((entry, dateKey) => {
             const dow = entry.date.getDay();
             entry.items.sort((a, b) => {
-                const ta = Logic.getEffectiveTime(a.appt, dow);
-                const tb = Logic.getEffectiveTime(b.appt, dow);
+                const ta = Logic.getEffectiveTime(a.appt, dow, dateKey);
+                const tb = Logic.getEffectiveTime(b.appt, dow, dateKey);
                 return (ta.startHour * 60 + ta.startMinute) - (tb.startHour * 60 + tb.startMinute);
             });
         });
@@ -815,8 +910,8 @@ export const Logic = {
         return days;
     },
 
-    calculateLayout: (dayAppts: Appointment[], dayIndex?: number): DayLayoutMap => {
-        const getSlot = (a: Appointment) => Logic.getEffectiveTime(a, dayIndex);
+    calculateLayout: (dayAppts: Appointment[], dayIndex?: number, dateStr?: string): DayLayoutMap => {
+        const getSlot = (a: Appointment) => Logic.getEffectiveTime(a, dayIndex, dateStr);
         const sorted = [...dayAppts].sort((a, b) => {
             const ta = getSlot(a);
             const tb = getSlot(b);
@@ -1042,98 +1137,150 @@ export const Logic = {
                     }
                 }
 
-                const actualDates = annualDates
+                const allActualDates = annualDates
                     .filter(({ date }) => date.getDay() === dayIdx)
                     .map(({ date }) => Logic.formatDateStr(date));
 
-                if (actualDates.length === 0) return;
+                if (allActualDates.length === 0) return;
 
-                // If DTSTART itself is excluded or no theoretical dates match, emit as standalone RDATE event
-                const exDates = theoreticalDates.filter(td => !actualDates.includes(td));
-                const rDates = actualDates.filter(ad => !theoreticalDates.includes(ad));
-
-                let rrule = "";
-                if (firstMatchingDate) {
-                    if (effectiveWeeks.length >= 5) {
-                        rrule = `FREQ=WEEKLY;BYDAY=${dayCode};UNTIL=${untilUtc}`;
-                    } else {
-                        const byDay = effectiveWeeks.map(w => `${w}${dayCode}`).join(',');
-                        rrule = `FREQ=MONTHLY;BYDAY=${byDay};UNTIL=${untilUtc}`;
-                    }
-                }
-
-                // Prefer emitting RRULE only when there are at least 2 matching dates
-                const useRRule = Boolean(firstMatchingDate && theoreticalDates.length > 0 && actualDates.some(d => theoreticalDates.includes(d)));
-                const eventStart = useRRule ? firstMatchingDate! : Logic.parseLocalDate(actualDates[0]);
+                // Split out dates that have a one-off custom time override so they emit as standalone VEVENTs
+                const customTimeDates = allActualDates.filter(dStr => Boolean(appt.dateTimes?.[dStr]));
+                const regularActualDates = allActualDates.filter(dStr => !appt.dateTimes?.[dStr]);
                 const effTime = Logic.getEffectiveTime(appt, dayIdx);
-                const duration = Math.max(5, effTime.durationMinutes || 45);
-                const dtStart = formatDateWithTime(eventStart, effTime.startHour, effTime.startMinute, 0);
-                const dtEnd = formatDateWithTime(eventStart, effTime.startHour, effTime.startMinute, duration);
 
-                lines.push("BEGIN:VEVENT");
-                pushLine(lines, `UID:${appt.id}-${academicYearStart}-${dayIdx}@yearlyscheduler`);
-                pushLine(lines, `DTSTAMP:${dtStampUtc}`);
-                pushLine(lines, `DTSTART;TZID=${tzid}:${dtStart}`);
-                pushLine(lines, `DTEND;TZID=${tzid}:${dtEnd}`);
+                if (regularActualDates.length > 0) {
+                    const exDates = theoreticalDates.filter(td => !regularActualDates.includes(td));
+                    const rDates = regularActualDates.filter(ad => !theoreticalDates.includes(ad));
 
-                if (useRRule && rrule) {
-                    pushLine(lines, `RRULE:${rrule}`);
-                    if (exDates.length > 0) {
-                        const exDateStrings = exDates.map(dStr =>
-                            formatDateWithTime(Logic.parseLocalDate(dStr), effTime.startHour, effTime.startMinute, 0)
-                        );
-                        pushLine(lines, `EXDATE;TZID=${tzid}:${exDateStrings.join(',')}`);
+                    let rrule = "";
+                    if (firstMatchingDate) {
+                        if (effectiveWeeks.length >= 5) {
+                            rrule = `FREQ=WEEKLY;BYDAY=${dayCode};UNTIL=${untilUtc}`;
+                        } else {
+                            const byDay = effectiveWeeks.map(w => `${w}${dayCode}`).join(',');
+                            rrule = `FREQ=MONTHLY;BYDAY=${byDay};UNTIL=${untilUtc}`;
+                        }
                     }
-                    if (rDates.length > 0) {
-                        const rDateStrings = rDates.map(dStr =>
+
+                    const useRRule = Boolean(firstMatchingDate && theoreticalDates.length > 0 && regularActualDates.some(d => theoreticalDates.includes(d)));
+                    const eventStart = useRRule ? firstMatchingDate! : Logic.parseLocalDate(regularActualDates[0]);
+                    const duration = Math.max(5, effTime.durationMinutes || 45);
+                    const dtStart = formatDateWithTime(eventStart, effTime.startHour, effTime.startMinute, 0);
+                    const dtEnd = formatDateWithTime(eventStart, effTime.startHour, effTime.startMinute, duration);
+
+                    lines.push("BEGIN:VEVENT");
+                    pushLine(lines, `UID:${appt.id}-${academicYearStart}-${dayIdx}@yearlyscheduler`);
+                    pushLine(lines, `DTSTAMP:${dtStampUtc}`);
+                    pushLine(lines, `DTSTART;TZID=${tzid}:${dtStart}`);
+                    pushLine(lines, `DTEND;TZID=${tzid}:${dtEnd}`);
+
+                    if (useRRule && rrule) {
+                        pushLine(lines, `RRULE:${rrule}`);
+                        if (exDates.length > 0) {
+                            const exDateStrings = exDates.map(dStr =>
+                                formatDateWithTime(Logic.parseLocalDate(dStr), effTime.startHour, effTime.startMinute, 0)
+                            );
+                            pushLine(lines, `EXDATE;TZID=${tzid}:${exDateStrings.join(',')}`);
+                        }
+                        if (rDates.length > 0) {
+                            const rDateStrings = rDates.map(dStr =>
+                                formatDateWithTime(Logic.parseLocalDate(dStr), effTime.startHour, effTime.startMinute, 0)
+                            );
+                            pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
+                        }
+                    } else if (regularActualDates.length > 1) {
+                        const rDateStrings = regularActualDates.slice(1).map(dStr =>
                             formatDateWithTime(Logic.parseLocalDate(dStr), effTime.startHour, effTime.startMinute, 0)
                         );
                         pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
                     }
-                } else if (actualDates.length > 1) {
-                    const rDateStrings = actualDates.slice(1).map(dStr =>
-                        formatDateWithTime(Logic.parseLocalDate(dStr), effTime.startHour, effTime.startMinute, 0)
-                    );
-                    pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
+
+                    pushLine(lines, `SUMMARY:${escapeText(safeTitle)}`);
+                    if (appt.location) pushLine(lines, `LOCATION:${escapeText(appt.location)}`);
+                    if (description) pushLine(lines, `DESCRIPTION:${description}`);
+                    if (categoriesLine) pushLine(lines, `CATEGORIES:${categoriesLine}`);
+                    pushLine(lines, "STATUS:CONFIRMED");
+                    lines.push("END:VEVENT");
+                    eventCount++;
                 }
 
-                pushLine(lines, `SUMMARY:${escapeText(safeTitle)}`);
-                if (appt.location) pushLine(lines, `LOCATION:${escapeText(appt.location)}`);
-                if (description) pushLine(lines, `DESCRIPTION:${description}`);
-                if (categoriesLine) pushLine(lines, `CATEGORIES:${categoriesLine}`);
-                pushLine(lines, "STATUS:CONFIRMED");
-                lines.push("END:VEVENT");
-                eventCount++;
+                // Emit standalone VEVENTs for dates with custom one-off times
+                customTimeDates.forEach(dStr => {
+                    const dtObj = Logic.parseLocalDate(dStr);
+                    const ovEff = Logic.getEffectiveTime(appt, dayIdx, dStr);
+                    const duration = Math.max(5, ovEff.durationMinutes || 45);
+                    const dtStart = formatDateWithTime(dtObj, ovEff.startHour, ovEff.startMinute, 0);
+                    const dtEnd = formatDateWithTime(dtObj, ovEff.startHour, ovEff.startMinute, duration);
+
+                    lines.push("BEGIN:VEVENT");
+                    pushLine(lines, `UID:${appt.id}-${academicYearStart}-${dStr}-time@yearlyscheduler`);
+                    pushLine(lines, `DTSTAMP:${dtStampUtc}`);
+                    pushLine(lines, `DTSTART;TZID=${tzid}:${dtStart}`);
+                    pushLine(lines, `DTEND;TZID=${tzid}:${dtEnd}`);
+                    pushLine(lines, `SUMMARY:${escapeText(safeTitle)}`);
+                    if (appt.location) pushLine(lines, `LOCATION:${escapeText(appt.location)}`);
+                    if (description) pushLine(lines, `DESCRIPTION:${description}`);
+                    if (categoriesLine) pushLine(lines, `CATEGORIES:${categoriesLine}`);
+                    pushLine(lines, "STATUS:CONFIRMED");
+                    lines.push("END:VEVENT");
+                    eventCount++;
+                });
             });
 
             // Handle manual additions on weekdays NOT in the recurring pattern
             const offDayDates = annualDates.filter(ad => !activeDays.includes(ad.date.getDay()));
             if (offDayDates.length > 0) {
-                const firstOff = offDayDates[0].date;
-                const firstEff = Logic.getEffectiveTime(appt, firstOff.getDay());
-                const duration = Math.max(5, firstEff.durationMinutes || 45);
-                const dtStart = formatDateWithTime(firstOff, firstEff.startHour, firstEff.startMinute, 0);
-                const dtEnd = formatDateWithTime(firstOff, firstEff.startHour, firstEff.startMinute, duration);
+                const offDayCustom = offDayDates.filter(ad => Boolean(appt.dateTimes?.[Logic.formatDateStr(ad.date)]));
+                const offDayRegular = offDayDates.filter(ad => !appt.dateTimes?.[Logic.formatDateStr(ad.date)]);
 
-                lines.push("BEGIN:VEVENT");
-                pushLine(lines, `UID:${appt.id}-${academicYearStart}-extras@yearlyscheduler`);
-                pushLine(lines, `DTSTAMP:${dtStampUtc}`);
-                pushLine(lines, `DTSTART;TZID=${tzid}:${dtStart}`);
-                pushLine(lines, `DTEND;TZID=${tzid}:${dtEnd}`);
-                if (offDayDates.length > 1) {
-                    const rDateStrings = offDayDates.slice(1).map(ad => {
-                        const adEff = Logic.getEffectiveTime(appt, ad.date.getDay());
-                        return formatDateWithTime(ad.date, adEff.startHour, adEff.startMinute, 0);
-                    });
-                    pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
+                if (offDayRegular.length > 0) {
+                    const firstOff = offDayRegular[0].date;
+                    const firstEff = Logic.getEffectiveTime(appt, firstOff.getDay());
+                    const duration = Math.max(5, firstEff.durationMinutes || 45);
+                    const dtStart = formatDateWithTime(firstOff, firstEff.startHour, firstEff.startMinute, 0);
+                    const dtEnd = formatDateWithTime(firstOff, firstEff.startHour, firstEff.startMinute, duration);
+
+                    lines.push("BEGIN:VEVENT");
+                    pushLine(lines, `UID:${appt.id}-${academicYearStart}-extras@yearlyscheduler`);
+                    pushLine(lines, `DTSTAMP:${dtStampUtc}`);
+                    pushLine(lines, `DTSTART;TZID=${tzid}:${dtStart}`);
+                    pushLine(lines, `DTEND;TZID=${tzid}:${dtEnd}`);
+                    if (offDayRegular.length > 1) {
+                        const rDateStrings = offDayRegular.slice(1).map(ad => {
+                            const adEff = Logic.getEffectiveTime(appt, ad.date.getDay());
+                            return formatDateWithTime(ad.date, adEff.startHour, adEff.startMinute, 0);
+                        });
+                        pushLine(lines, `RDATE;TZID=${tzid}:${rDateStrings.join(',')}`);
+                    }
+                    pushLine(lines, `SUMMARY:${escapeText(safeTitle)} (Extra)`);
+                    if (appt.location) pushLine(lines, `LOCATION:${escapeText(appt.location)}`);
+                    if (description) pushLine(lines, `DESCRIPTION:${description}`);
+                    if (categoriesLine) pushLine(lines, `CATEGORIES:${categoriesLine}`);
+                    pushLine(lines, "STATUS:CONFIRMED");
+                    lines.push("END:VEVENT");
+                    eventCount++;
                 }
-                pushLine(lines, `SUMMARY:${escapeText(safeTitle)} (Extra)`);
-                if (appt.location) pushLine(lines, `LOCATION:${escapeText(appt.location)}`);
-                if (description) pushLine(lines, `DESCRIPTION:${description}`);
-                if (categoriesLine) pushLine(lines, `CATEGORIES:${categoriesLine}`);
-                pushLine(lines, "STATUS:CONFIRMED");
-                lines.push("END:VEVENT");
-                eventCount++;
+
+                offDayCustom.forEach(ad => {
+                    const dStr = Logic.formatDateStr(ad.date);
+                    const adEff = Logic.getEffectiveTime(appt, ad.date.getDay(), dStr);
+                    const duration = Math.max(5, adEff.durationMinutes || 45);
+                    const dtStart = formatDateWithTime(ad.date, adEff.startHour, adEff.startMinute, 0);
+                    const dtEnd = formatDateWithTime(ad.date, adEff.startHour, adEff.startMinute, duration);
+
+                    lines.push("BEGIN:VEVENT");
+                    pushLine(lines, `UID:${appt.id}-${academicYearStart}-${dStr}-extra@yearlyscheduler`);
+                    pushLine(lines, `DTSTAMP:${dtStampUtc}`);
+                    pushLine(lines, `DTSTART;TZID=${tzid}:${dtStart}`);
+                    pushLine(lines, `DTEND;TZID=${tzid}:${dtEnd}`);
+                    pushLine(lines, `SUMMARY:${escapeText(safeTitle)} (Extra)`);
+                    if (appt.location) pushLine(lines, `LOCATION:${escapeText(appt.location)}`);
+                    if (description) pushLine(lines, `DESCRIPTION:${description}`);
+                    if (categoriesLine) pushLine(lines, `CATEGORIES:${categoriesLine}`);
+                    pushLine(lines, "STATUS:CONFIRMED");
+                    lines.push("END:VEVENT");
+                    eventCount++;
+                });
             }
         });
 
@@ -1171,7 +1318,7 @@ export const Logic = {
         const yearLabel = Logic.formatAcademicYear(academicYearStart);
         const usedTemplate = template || CONSTANTS.DEFAULT_MESSAGE_TEMPLATE;
 
-        const groupedDates: Record<string, number[]> = {};
+        const groupedDates: Record<string, string[]> = {};
         const monthOrder: string[] = [];
 
         dates.forEach(({ date }) => {
@@ -1180,7 +1327,13 @@ export const Logic = {
                 groupedDates[monthName] = [];
                 monthOrder.push(monthName);
             }
-            groupedDates[monthName].push(date.getDate());
+            const dateStr = Logic.formatDateStr(date);
+            if (appt.dateTimes?.[dateStr]) {
+                const eff = Logic.getEffectiveTime(appt, date.getDay(), dateStr);
+                groupedDates[monthName].push(`${date.getDate()} (${Logic.formatTime(eff.startHour, eff.startMinute)})`);
+            } else {
+                groupedDates[monthName].push(String(date.getDate()));
+            }
         });
 
         const datesString = monthOrder.map(month => `${month}: ${groupedDates[month].join(', ')}`).join('\n');
@@ -1385,10 +1538,11 @@ export const Logic = {
         const dates = Logic.getAnnualLessonDates(appt, personalHolidays, academicYearStart);
         const headers = ['Lesson #', 'Date', 'Day', 'Start Time', 'Duration', 'Class', 'Location', 'Tags', 'Substitute?'];
         const rows = dates.map(({ date, lessonNum, isSub }) => {
-            const eff = Logic.getEffectiveTime(appt, date.getDay());
+            const dStr = Logic.formatDateStr(date);
+            const eff = Logic.getEffectiveTime(appt, date.getDay(), dStr);
             return [
                 lessonNum,
-                Logic.formatDateStr(date),
+                dStr,
                 CONSTANTS.DAYS[date.getDay()],
                 Logic.formatTime(eff.startHour, eff.startMinute),
                 eff.durationMinutes,
@@ -1467,7 +1621,7 @@ export const Logic = {
             .filter(entry => {
                 if (excludeApptId && entry.appt.id === excludeApptId) return false;
                 if (entry.appt.isSubstitute || entry.isSub) return false;
-                const eff = Logic.getEffectiveTime(entry.appt, dow);
+                const eff = Logic.getEffectiveTime(entry.appt, dow, dateStr);
                 const otherStart = eff.startHour * 60 + eff.startMinute;
                 const otherEnd = otherStart + eff.durationMinutes;
                 return myStart < otherEnd && myEnd > otherStart;
@@ -1513,20 +1667,21 @@ export const Logic = {
 
     getDateConflictPairs: (
         dayEntries: { appt: Appointment; isSub: boolean }[],
-        dayIndex?: number
+        dayIndex?: number,
+        dateStr?: string
     ): Map<string, Appointment[]> => {
         const conflictMap = new Map<string, Appointment[]>();
         const active = dayEntries.filter(e => !e.appt.isSubstitute && !e.isSub);
 
         for (let i = 0; i < active.length; i++) {
             const a = active[i].appt;
-            const ta = Logic.getEffectiveTime(a, dayIndex);
+            const ta = Logic.getEffectiveTime(a, dayIndex, dateStr);
             const aStart = ta.startHour * 60 + ta.startMinute;
             const aEnd = aStart + ta.durationMinutes;
 
             for (let j = i + 1; j < active.length; j++) {
                 const b = active[j].appt;
-                const tb = Logic.getEffectiveTime(b, dayIndex);
+                const tb = Logic.getEffectiveTime(b, dayIndex, dateStr);
                 const bStart = tb.startHour * 60 + tb.startMinute;
                 const bEnd = bStart + tb.durationMinutes;
 
@@ -1814,6 +1969,152 @@ export const Logic = {
         return {
             excludedDates: excludedDates.sort(),
             additionalDates: additionalDates.sort()
+        };
+    },
+
+    // Move a single occurrence from fromDateStr to any targetDateStr (including a different weekday)
+    // and/or apply a one-off time override (pass null to reset time back to normal schedule).
+    moveLessonDate: (
+        appt: Appointment,
+        fromDateStr: string,
+        toDateStr: string,
+        personalHolidays: PersonalHolidays,
+        academicYearStart: number,
+        timeOverride?: DayTimeOverride | null
+    ): Appointment => {
+        if (!toDateStr) return appt;
+
+        // Same-date one-off time reschedule
+        if (fromDateStr === toDateStr) {
+            if (timeOverride === undefined) return appt;
+            return Logic.setLessonDateTimeOverride(appt, toDateStr, timeOverride);
+        }
+
+        let nextExcluded = [...(appt.excludedDates || [])];
+        let nextAdditional = [...(appt.additionalDates || [])];
+        let nextSubs = [...(appt.substituteDates || [])];
+        const nextSubTeachers = appt.substituteTeachers ? { ...appt.substituteTeachers } : undefined;
+        const previousTimeOverride = appt.dateTimes?.[fromDateStr];
+
+        const fromStandard = Logic.isStandardLessonDay(appt, fromDateStr, personalHolidays, academicYearStart, true);
+        if (fromStandard) {
+            if (!nextExcluded.includes(fromDateStr)) nextExcluded.push(fromDateStr);
+        } else {
+            nextAdditional = nextAdditional.filter(d => d !== fromDateStr);
+        }
+
+        const toStandard = Logic.isStandardLessonDay(appt, toDateStr, personalHolidays, academicYearStart, true);
+        if (toStandard) {
+            nextExcluded = nextExcluded.filter(d => d !== toDateStr);
+        } else if (!nextAdditional.includes(toDateStr)) {
+            nextAdditional.push(toDateStr);
+        }
+
+        // Preserve substitute assignment if moving a substituted lesson
+        if (nextSubs.includes(fromDateStr)) {
+            nextSubs = nextSubs.filter(d => d !== fromDateStr);
+            if (!nextSubs.includes(toDateStr)) nextSubs.push(toDateStr);
+        }
+        if (nextSubTeachers && nextSubTeachers[fromDateStr]) {
+            nextSubTeachers[toDateStr] = nextSubTeachers[fromDateStr];
+            delete nextSubTeachers[fromDateStr];
+        }
+
+        let updated: Appointment = {
+            ...appt,
+            excludedDates: Array.from(new Set(nextExcluded)).sort(),
+            additionalDates: Array.from(new Set(nextAdditional)).sort(),
+            substituteDates: Array.from(new Set(nextSubs)).sort(),
+            ...(nextSubTeachers && Object.keys(nextSubTeachers).length > 0
+                ? { substituteTeachers: nextSubTeachers }
+                : { substituteTeachers: undefined })
+        };
+
+        // Clear any old per-date time override from the source date
+        updated = Logic.setLessonDateTimeOverride(updated, fromDateStr, null);
+
+        // Apply new time override on target date (explicit override, null reset, or carry over old one)
+        if (timeOverride !== undefined) {
+            updated = Logic.setLessonDateTimeOverride(updated, toDateStr, timeOverride);
+        } else if (previousTimeOverride) {
+            updated = Logic.setLessonDateTimeOverride(updated, toDateStr, previousTimeOverride);
+        }
+
+        return updated;
+    },
+
+    // Inspect any target date (any weekday) and optional custom time before moving or editing a one-off lesson
+    inspectRescheduleTarget: (
+        appt: Appointment,
+        targetDateStr: string,
+        allAppointments: Appointment[],
+        personalHolidays: PersonalHolidays,
+        academicYearStart: number,
+        customTime?: DayTimeOverride | null
+    ): {
+        alreadyScheduled: boolean;
+        holidayLabel: string | null;
+        conflicts: Appointment[];
+        dayOfWeek: number;
+        effectiveTime: { startHour: number; startMinute: number; durationMinutes: number };
+        normalTime: { startHour: number; startMinute: number; durationMinutes: number };
+        isDifferentWeekday: boolean;
+    } => {
+        const dt = Logic.parseLocalDate(targetDateStr);
+        const dayOfWeek = dt.getDay();
+        const normalTime = Logic.getEffectiveTime({
+            startHour: appt.startHour,
+            startMinute: appt.startMinute,
+            durationMinutes: appt.durationMinutes,
+            dayTimes: appt.dayTimes
+        }, dayOfWeek);
+        const effectiveTime = customTime
+            ? {
+                startHour: customTime.startHour,
+                startMinute: customTime.startMinute,
+                durationMinutes: customTime.durationMinutes && customTime.durationMinutes >= 5
+                    ? customTime.durationMinutes
+                    : normalTime.durationMinutes
+            }
+            : Logic.getEffectiveTime(appt, dayOfWeek, targetDateStr);
+        const myStart = effectiveTime.startHour * 60 + effectiveTime.startMinute;
+        const myEnd = myStart + effectiveTime.durationMinutes;
+
+        const natStd = Logic.isStandardLessonDay(appt, targetDateStr, personalHolidays, academicYearStart, true);
+        const isExcluded = Boolean(appt.excludedDates?.includes(targetDateStr));
+        const isAdded = Boolean(appt.additionalDates?.includes(targetDateStr));
+        const alreadyScheduled = (natStd && !isExcluded) || isAdded;
+
+        const natHolidays = Logic.getAcademicYearHolidays(academicYearStart);
+        const holidayLabel = personalHolidays[targetDateStr] || natHolidays[targetDateStr] || null;
+
+        const conflicts: Appointment[] = [];
+        allAppointments.forEach(other => {
+            if (other.id === appt.id || other.isSubstitute) return;
+            const otherNat = Logic.isStandardLessonDay(other, targetDateStr, personalHolidays, academicYearStart, true);
+            const otherExc = Boolean(other.excludedDates?.includes(targetDateStr));
+            const otherAdd = Boolean(other.additionalDates?.includes(targetDateStr));
+            const otherSub = Boolean(other.substituteDates?.includes(targetDateStr));
+            if (!((otherNat && !otherExc) || otherAdd) || otherSub) return;
+
+            const oEff = Logic.getEffectiveTime(other, dayOfWeek, targetDateStr);
+            const oStart = oEff.startHour * 60 + oEff.startMinute;
+            const oEnd = oStart + oEff.durationMinutes;
+            if (myStart < oEnd && myEnd > oStart) {
+                conflicts.push(other);
+            }
+        });
+
+        const isDifferentWeekday = !(appt.daysOfWeek || []).includes(dayOfWeek);
+
+        return {
+            alreadyScheduled,
+            holidayLabel,
+            conflicts,
+            dayOfWeek,
+            effectiveTime,
+            normalTime,
+            isDifferentWeekday
         };
     }
 };
