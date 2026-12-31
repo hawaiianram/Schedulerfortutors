@@ -52,6 +52,7 @@ interface Props {
     onEditAppt: (appt: Appointment) => void;
     onUpdateAppt: (appt: Appointment) => void;
     onShowToast: (msg: string) => void;
+    showSunday?: boolean;
     lang: Language;
 }
 
@@ -67,6 +68,7 @@ export const WeekByWeekView: React.FC<Props> = ({
     onEditAppt,
     onUpdateAppt,
     onShowToast,
+    showSunday = false,
     lang
 }) => {
     const conflictPool = allAppointments || appointments;
@@ -483,30 +485,39 @@ export const WeekByWeekView: React.FC<Props> = ({
     return (
         <div className="flex flex-col flex-1 min-h-0">
             {/* Week Navigation Bar */}
-            <div className="bg-white border-b border-[#ADB9C9] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
+            <div className="bg-slate-50/70 border-b border-slate-200 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                    <div className="flex items-center bg-[#EBEFF3] rounded-lg border border-[#ADB9C9]/70 overflow-hidden">
+                    <div className="flex items-center bg-white rounded-lg border border-slate-200 overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                         <button
                             onClick={() => onWeekIndexChange(Math.max(0, safeWeekIndex - 1))}
                             disabled={safeWeekIndex === 0}
                             title={t.prev_week}
-                            className="p-1.5 hover:bg-white text-[#374355] disabled:opacity-30 transition-colors"
+                            className="p-1.5 hover:bg-slate-50 text-slate-600 disabled:opacity-30 transition-colors"
                         >
-                            <ChevronLeft size={16} />
+                            <ChevronLeft size={15} />
                         </button>
-                        <div className="px-2 sm:px-3 py-1 text-[11px] sm:text-xs lg:text-sm font-bold text-[#374355] whitespace-nowrap">
-                            {t.week_label} {safeWeekIndex + 1}/{weeks.length}
-                            <span className="font-medium text-[#53657D] ml-1.5 sm:ml-2">{formatWeekRange()}</span>
+                        <div className="px-2.5 sm:px-3 py-1 text-xs font-semibold text-slate-900 whitespace-nowrap tabular-nums">
+                            {formatWeekRange()}
+                            <span className="font-normal text-slate-400 ml-1.5">W{safeWeekIndex + 1}/{weeks.length}</span>
                         </div>
                         <button
                             onClick={() => onWeekIndexChange(Math.min(weeks.length - 1, safeWeekIndex + 1))}
                             disabled={safeWeekIndex >= weeks.length - 1}
                             title={t.next_week}
-                            className="p-1 sm:p-1.5 hover:bg-white text-[#374355] disabled:opacity-30 transition-colors"
+                            className="p-1.5 hover:bg-slate-50 text-slate-600 disabled:opacity-30 transition-colors"
                         >
                             <ChevronRight size={15} />
                         </button>
                     </div>
+
+                    {todayInYear && (
+                        <button
+                            onClick={handleJumpToToday}
+                            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+                        >
+                            {t.today_btn}
+                        </button>
+                    )}
 
                     <select
                         value=""
@@ -514,7 +525,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                             if (e.target.value !== '') onWeekIndexChange(Number(e.target.value));
                         }}
                         aria-label={t.jump_to_month}
-                        className="hidden sm:block bg-white border border-[#ADB9C9] rounded-lg px-2 py-1 text-xs font-bold text-[#53657D] hover:border-[#0081D5] cursor-pointer outline-none"
+                        className="hidden sm:block bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-slate-300 cursor-pointer outline-none"
                     >
                         <option value="">{t.jump_to_month}...</option>
                         {monthOptions.map(m => (
@@ -522,19 +533,10 @@ export const WeekByWeekView: React.FC<Props> = ({
                         ))}
                     </select>
 
-                    {todayInYear && (
-                        <button
-                            onClick={handleJumpToToday}
-                            className="px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-[#0081D5] bg-[#0081D5]/10 hover:bg-[#0081D5]/20 rounded-lg transition-colors"
-                        >
-                            {t.today_btn}
-                        </button>
-                    )}
-
                     {conflictWeekIndices.length > 0 && (
                         <button
                             onClick={handleJumpToConflict}
-                            className="px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-white bg-[#D1335B] hover:bg-[#D1335B]/90 rounded-lg flex items-center gap-1 shadow-sm transition-colors"
+                            className="px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-lg flex items-center gap-1 transition-colors tabular-nums"
                         >
                             <AlertTriangle size={12} />
                             <span className="hidden sm:inline">{t.jump_to_conflict}</span> ({conflictWeekIndices.length})
@@ -542,12 +544,12 @@ export const WeekByWeekView: React.FC<Props> = ({
                     )}
                 </div>
 
-                <div className="hidden sm:flex items-center gap-2 flex-wrap text-xs font-bold">
-                    <span className="px-2.5 py-1 rounded-full bg-[#EBEFF3] text-[#374355]">
+                <div className="hidden sm:flex items-center gap-2 flex-wrap text-xs font-medium">
+                    <span className="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-600 tabular-nums">
                         {weekSummary.totalLessons} {t.lessons}
                     </span>
                     {weekSummary.conflictSummaries.length > 0 && (
-                        <span className="px-2.5 py-1 rounded-full bg-[#D1335B]/15 text-[#D1335B] border border-[#D1335B]/30 flex items-center gap-1 animate-pulse">
+                        <span className="px-2.5 py-1 rounded-md bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 font-semibold tabular-nums">
                             <AlertTriangle size={12} />
                             {weekSummary.conflictSummaries.length} {t.double_bookings_week}
                         </span>
@@ -555,7 +557,7 @@ export const WeekByWeekView: React.FC<Props> = ({
                     {weekSummary.allSuggestions.length > 0 && (
                         <button
                             onClick={() => setShowSuggestionsStrip(v => !v)}
-                            className="px-2.5 py-1 rounded-full bg-[#03BD5B]/15 text-[#028741] border border-dashed border-[#03BD5B]/60 flex items-center gap-1 hover:bg-[#03BD5B]/25 transition-colors"
+                            className="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-dashed border-emerald-300 flex items-center gap-1 hover:bg-emerald-100 transition-colors tabular-nums"
                         >
                             <Sparkles size={12} />
                             {weekSummary.allSuggestions.length} {t.suggested_slots_week}
@@ -621,19 +623,19 @@ export const WeekByWeekView: React.FC<Props> = ({
                 </div>
             )}
 
-            {/* Main 7-Column Week Time Grid */}
-            <div className="flex-1 overflow-auto relative">
-                <div className="flex min-w-[620px] sm:min-w-[780px] lg:min-w-[920px] pb-20">
+            {/* Main Week Time Grid */}
+            <div className="flex-1 overflow-auto relative bg-white">
+                <div className="flex min-w-[640px] sm:min-w-[780px] lg:min-w-[920px] pb-20">
                     {/* Time Ruler */}
-                    <div className="w-11 sm:w-14 lg:w-16 flex-shrink-0 bg-white border-r border-[#ADB9C9] sticky left-0 z-20">
-                        <div className="h-14 border-b border-[#ADB9C9] bg-[#EBEFF3] sticky top-0 z-30 box-border"></div>
+                    <div className="w-12 sm:w-14 lg:w-16 flex-shrink-0 bg-white border-r border-slate-200 sticky left-0 z-20">
+                        <div className="h-14 border-b border-slate-200 bg-slate-50 sticky top-0 z-30 box-border"></div>
                         {Array.from({ length: CONSTANTS.END_HOUR - CONSTANTS.START_HOUR }).map((_, i) => (
                             <div
                                 key={i}
-                                className="border-t border-[#EBEFF3] text-[10px] sm:text-xs text-[#8393A7] text-right pr-1 sm:pr-2 relative box-border first:border-t-0"
+                                className="border-t border-slate-100 text-[10px] sm:text-[11px] text-slate-400 text-right pr-2 relative box-border first:border-t-0 tabular-nums"
                                 style={{ height: CONSTANTS.PIXELS_PER_HOUR }}
                             >
-                                <span className={`absolute right-1 sm:right-2 ${i === 0 ? 'top-0.5' : 'top-0 transform -translate-y-1/2'}`}>
+                                <span className={`absolute right-2 ${i === 0 ? 'top-1' : 'top-0 transform -translate-y-1/2'}`}>
                                     {Logic.formatTime(CONSTANTS.START_HOUR + i, 0)}
                                 </span>
                             </div>
@@ -641,7 +643,9 @@ export const WeekByWeekView: React.FC<Props> = ({
                     </div>
 
                     {/* Day Columns */}
-                    {weekDayData.map(day => {
+                    {weekDayData
+                        .filter(day => day.dayIndex !== 0 || showSunday || day.entries.length > 0 || day.suggestions.length > 0)
+                        .map(day => {
                         const isToday = day.dateStr === todayStr;
                         const dayLabel = (lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS)[day.dayIndex];
                         const hasDayConflict = day.conflictMap.size > 0;
@@ -663,15 +667,15 @@ export const WeekByWeekView: React.FC<Props> = ({
                         const infoEvent = day.dayEvents.find(e => !e.blocksLessons);
                         const blockStyle = blockingEvent ? Logic.getEventCategoryStyle(blockingEvent.category) : null;
 
-                        let headerBg = 'bg-[#EBEFF3] text-[#374355]';
-                        if (!day.inYear) headerBg = 'bg-gray-100 text-[#ADB9C9]';
+                        let headerBg = 'bg-slate-50 text-slate-700';
+                        if (!day.inYear) headerBg = 'bg-slate-50/60 text-slate-400';
                         else if (blockingEvent && blockStyle) headerBg = `${blockStyle.bg} text-white`;
-                        else if (day.persHol) headerBg = 'bg-[#374355] text-white';
-                        else if (day.natHol) headerBg = 'bg-[#D1335B]/15 text-[#D1335B]';
-                        else if (hasDayConflict) headerBg = 'bg-[#D1335B]/10 text-[#D1335B]';
-                        else if (infoEvent) headerBg = 'bg-[#F59E0B]/20 text-[#92400E]';
-                        else if (isToday) headerBg = 'bg-[#0081D5]/15 text-[#0081D5]';
-                        else if (day.isObon) headerBg = 'bg-[#FF9947]/20 text-[#d97526]';
+                        else if (day.persHol) headerBg = 'bg-slate-800 text-white';
+                        else if (day.natHol) headerBg = 'bg-rose-50 text-rose-700';
+                        else if (hasDayConflict) headerBg = 'bg-rose-50/80 text-rose-700';
+                        else if (infoEvent) headerBg = 'bg-amber-50 text-amber-800';
+                        else if (isToday) headerBg = 'bg-[#0081D5]/10 text-[#0081D5]';
+                        else if (day.isObon) headerBg = 'bg-orange-50 text-orange-800';
 
                         const isCompactSunday = day.dayIndex === 0 && day.entries.length === 0 && day.suggestions.length === 0;
                         const occInMonth = Math.ceil(day.date.getDate() / 7);
@@ -682,13 +686,13 @@ export const WeekByWeekView: React.FC<Props> = ({
                                 : null;
 
                         const colWidthClass = isCompactSunday
-                            ? 'w-11 sm:w-14 lg:w-16 flex-shrink-0'
-                            : 'flex-1 min-w-[115px] sm:min-w-[130px] lg:min-w-[140px]';
+                            ? 'w-12 sm:w-14 flex-shrink-0'
+                            : 'flex-1 min-w-[125px] sm:min-w-[140px] lg:min-w-[155px]';
 
                         return (
                             <div
                                 key={day.dateStr}
-                                className={`border-r border-[#ADB9C9] relative flex flex-col ${colWidthClass} ${!day.inYear ? 'bg-gray-50/70' : isCompactSunday ? 'bg-[#F4F6F9]' : blockingEvent ? 'bg-teal-50/40' : day.persHol ? 'bg-slate-100/80' : day.natHol ? 'bg-[#D1335B]/[0.03]' : infoEvent ? 'bg-[#F59E0B]/[0.04]' : day.isSummer ? 'bg-[#FF9947]/[0.03]' : 'bg-white'}`}
+                                className={`border-r border-slate-200 last:border-r-0 relative flex flex-col ${colWidthClass} ${!day.inYear ? 'bg-slate-50/50' : isCompactSunday ? 'bg-slate-50/60' : blockingEvent ? 'bg-teal-50/30' : day.persHol ? 'bg-slate-100/70' : day.natHol ? 'bg-rose-50/30' : infoEvent ? 'bg-amber-50/30' : day.isSummer ? 'bg-orange-50/20' : 'bg-white'}`}
                             >
                                 {/* Day Header */}
                                 <div
@@ -798,10 +802,19 @@ export const WeekByWeekView: React.FC<Props> = ({
                                         const totalScheduled = scheduledCounts.get(appt.id) ?? 0;
 
                                         const cardClasses = isDoubleBooked
-                                            ? 'bg-[#D1335B]/15 border-[#D1335B] ring-2 ring-[#D1335B]/50 text-[#9c1d3e]'
+                                            ? 'bg-rose-50 border-l-rose-500 ring-1 ring-rose-300 text-rose-900'
                                             : isSub || appt.isSubstitute
-                                                ? 'bg-gray-100 bg-striped border-gray-400 text-gray-700'
+                                                ? 'bg-slate-100 bg-striped border-l-slate-400 text-slate-700'
                                                 : `${color.light} ${color.border} ${color.text}`;
+
+                                        const tooltipLines = [
+                                            appt.title || t.new_lesson,
+                                            `${Logic.formatTime(effTime.startHour, effTime.startMinute)} (${effTime.durationMinutes}m)${isCustomTime ? (lang === 'ja' ? ' • 時間変更' : ' • Custom time') : ''}`,
+                                            appt.location ? `📍 ${appt.location}` : '',
+                                            appt.tags && appt.tags.length > 0 ? appt.tags.map(tg => `#${tg}`).join(' ') : '',
+                                            `#${lessonNum}/${appt.targetLessons}`,
+                                            isDoubleBooked ? `⚠ ${t.overlaps_with} ${conflicts.map(c => c.title).join(', ')}` : ''
+                                        ].filter(Boolean);
 
                                         return (
                                             <div
@@ -810,87 +823,85 @@ export const WeekByWeekView: React.FC<Props> = ({
                                                     e.stopPropagation();
                                                     setQuickAction({ dateStr: day.dateStr, entry, conflicts });
                                                 }}
-                                                title={
-                                                    isDoubleBooked
-                                                        ? `${appt.title} — ${t.overlaps_with} ${conflicts.map(c => c.title).join(', ')}`
-                                                        : `${appt.title} (#${lessonNum}/${appt.targetLessons})`
-                                                }
-                                                className={`absolute rounded px-1.5 py-1 text-[10px] border-l-4 shadow-sm cursor-pointer hover:shadow-md transition-all overflow-hidden flex flex-col justify-between box-border ${cardClasses}`}
+                                                title={tooltipLines.join('\n')}
+                                                className={`absolute rounded-md px-2 py-1.5 text-[10px] border-l-[3px] border border-black/[0.04] cursor-pointer hover:shadow-md hover:brightness-[0.98] transition-all overflow-hidden flex flex-col justify-between box-border ${cardClasses}`}
                                                 style={{
-                                                    top: `${top}px`,
-                                                    height: `${height}px`,
-                                                    left: `${left}%`,
-                                                    width: `${width}%`,
+                                                    top: `${top + 1}px`,
+                                                    height: `${Math.max(26, height - 2)}px`,
+                                                    left: `calc(${left}% + 2px)`,
+                                                    width: `calc(${width}% - 4px)`,
                                                     zIndex: isDoubleBooked ? 20 + layout.col : 10 + layout.col
                                                 }}
                                             >
-                                                <div className="flex justify-between items-start leading-none gap-1">
-                                                    <div className="font-bold truncate text-[11px]">{appt.title || t.new_lesson}</div>
-                                                    <div className="opacity-80 text-[9px] whitespace-nowrap">{Logic.formatTime(effTime.startHour, effTime.startMinute)}</div>
-                                                </div>
-
-                                                <div className="flex items-center flex-wrap gap-1 mt-0.5">
-                                                    {(() => {
-                                                        const badge = Logic.formatWeeksBadge(
-                                                            Logic.getEffectiveWeeksOfMonth(appt, day.dayIndex),
-                                                            lang
-                                                        );
-                                                        if (!badge) return null;
-                                                        return <span className={`${badge.cls} px-1 rounded text-[8px] font-bold leading-tight`}>{badge.label}</span>;
-                                                    })()}
-                                                    {isDoubleBooked && (
-                                                        <span className="bg-[#D1335B] text-white px-1 py-0.5 rounded text-[8px] font-bold flex items-center gap-0.5">
-                                                            <AlertTriangle size={8} /> {t.double_booked}
-                                                        </span>
-                                                    )}
-                                                    {(isSub || appt.isSubstitute) && (
-                                                        <span className="bg-gray-600 text-white px-1 rounded text-[8px] font-bold truncate max-w-full">
-                                                            {appt.substituteTeachers?.[day.dateStr] ? `${t.sub_with_name} ${appt.substituteTeachers[day.dateStr]}` : t.sub}
-                                                        </span>
-                                                    )}
-                                                    {isExtra && (
-                                                        <span className="bg-[#03BD5B] text-white px-1 rounded text-[8px] font-bold">{t.extra_badge}</span>
-                                                    )}
-                                                    {isCustomTime && (
-                                                        <span
-                                                            className="bg-[#FF9947] text-white px-1 rounded text-[8px] font-bold inline-flex items-center gap-0.5"
-                                                            title={lang === 'ja' ? '単発の時間変更' : 'Custom one-off time'}
-                                                        >
-                                                            <Clock size={8} /> {lang === 'ja' ? '時間変更' : 'Time'}
-                                                        </span>
-                                                    )}
-                                                </div>
-
-                                                <div className="flex justify-between items-end mt-auto gap-1">
-                                                    <div className="flex items-center gap-1 min-w-0">
-                                                        {appt.location && (
-                                                            <span className="text-[9px] bg-white/70 px-1 rounded text-[#374355] truncate max-w-[75px]">
-                                                                {appt.location}
-                                                            </span>
-                                                        )}
-                                                        {appt.roster?.length > 0 && (
-                                                            <span className="bg-white/70 px-1 rounded text-[#374355] flex items-center gap-0.5 text-[9px] font-bold">
-                                                                <Users size={8} />{appt.roster.length}
-                                                            </span>
-                                                        )}
-                                                        {appt.textbooks && appt.textbooks.length > 0 && (
-                                                            <span className="bg-white/70 p-0.5 rounded text-[#374355]">
-                                                                <Book size={8} />
-                                                            </span>
-                                                        )}
-                                                        {appt.tags && appt.tags.length > 0 && (
-                                                            <span
-                                                                className="bg-[#A939B9]/15 text-[#8a2b98] px-1 rounded text-[8px] font-bold truncate max-w-[60px]"
-                                                                title={appt.tags.join(', ')}
-                                                            >
-                                                                #{appt.tags[0]}{appt.tags.length > 1 ? ` +${appt.tags.length - 1}` : ''}
-                                                            </span>
-                                                        )}
+                                                <div className="min-w-0">
+                                                    <div className="flex items-start justify-between gap-1">
+                                                        <div className="font-semibold truncate text-[11px] leading-snug">{appt.title || t.new_lesson}</div>
+                                                        {isDoubleBooked && <AlertTriangle size={11} className="text-rose-600 flex-shrink-0 mt-0.5" />}
                                                     </div>
-                                                    <span className={`font-mono text-[9px] font-bold px-1 rounded bg-white/70 ${totalScheduled < appt.targetLessons ? 'text-[#d97526]' : 'text-[#374355]'}`}>
-                                                        #{lessonNum}/{appt.targetLessons}
-                                                    </span>
+                                                    {height >= 38 && (
+                                                        <div className="opacity-80 text-[10px] leading-tight truncate tabular-nums">
+                                                            {Logic.formatTime(effTime.startHour, effTime.startMinute)} ({effTime.durationMinutes}m)
+                                                        </div>
+                                                    )}
+                                                    {(height >= 54 || isCustomTime || isDoubleBooked) && (
+                                                        <div className="flex items-center flex-wrap gap-1 mt-1">
+                                                            {height >= 54 && (() => {
+                                                                const badge = Logic.formatWeeksBadge(
+                                                                    Logic.getEffectiveWeeksOfMonth(appt, day.dayIndex),
+                                                                    lang
+                                                                );
+                                                                if (!badge) return null;
+                                                                return <span className={`${badge.cls} px-1.5 py-0.5 rounded text-[9px] font-semibold leading-none`}>{badge.label}</span>;
+                                                            })()}
+                                                            {isDoubleBooked && (
+                                                                <span className="bg-rose-600 text-white px-1 py-0.5 rounded text-[8px] font-semibold leading-none">
+                                                                    {t.double_booked}
+                                                                </span>
+                                                            )}
+                                                            {(isSub || appt.isSubstitute) && (
+                                                                <span className="bg-slate-600 text-white px-1 py-0.5 rounded text-[8px] font-semibold leading-none truncate max-w-full">
+                                                                    {appt.substituteTeachers?.[day.dateStr] ? `${t.sub_with_name} ${appt.substituteTeachers[day.dateStr]}` : t.sub}
+                                                                </span>
+                                                            )}
+                                                            {isExtra && (
+                                                                <span className="bg-emerald-600 text-white px-1 py-0.5 rounded text-[8px] font-semibold leading-none">{t.extra_badge}</span>
+                                                            )}
+                                                            {isCustomTime && (
+                                                                <span
+                                                                    className="bg-amber-500 text-white px-1 py-0.5 rounded text-[8px] font-semibold leading-none inline-flex items-center gap-0.5"
+                                                                    title={lang === 'ja' ? '単発の時間変更' : 'Custom one-off time'}
+                                                                >
+                                                                    <Clock size={8} /> {lang === 'ja' ? '時間変更' : 'Time'}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                 </div>
+
+                                                {height >= 72 && (
+                                                    <div className="flex justify-between items-end mt-auto pt-1 gap-1 min-w-0">
+                                                        <div className="flex items-center gap-1 min-w-0">
+                                                            {appt.location && (
+                                                                <span className="text-[9px] text-slate-600 truncate max-w-[90px]">
+                                                                    {appt.location}
+                                                                </span>
+                                                            )}
+                                                            {appt.roster?.length > 0 && (
+                                                                <span className="bg-white/70 px-1 rounded text-slate-600 flex items-center gap-0.5 text-[9px] font-medium tabular-nums flex-shrink-0">
+                                                                    <Users size={8} />{appt.roster.length}
+                                                                </span>
+                                                            )}
+                                                            {appt.textbooks && appt.textbooks.length > 0 && (
+                                                                <span className="bg-white/70 p-0.5 rounded text-slate-600 flex-shrink-0">
+                                                                    <Book size={8} />
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <span className={`font-mono text-[9px] font-semibold px-1 rounded bg-white/75 tabular-nums flex-shrink-0 ${totalScheduled < appt.targetLessons ? 'text-amber-700' : 'text-slate-600'}`}>
+                                                            #{lessonNum}/{appt.targetLessons}
+                                                        </span>
+                                                    </div>
+                                                )}
                                             </div>
                                         );
                                     })}

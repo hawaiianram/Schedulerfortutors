@@ -56,30 +56,30 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
         : day;
 
     const headerStyle = isCompactSunday
-        ? 'bg-[#E5EAF0] text-[#8393A7]'
+        ? 'bg-slate-50 text-slate-400'
         : weekPattern === 'weekA'
-            ? 'bg-indigo-50 text-indigo-900 border-b-indigo-200'
+            ? 'bg-indigo-50/70 text-indigo-900 border-b-indigo-200'
             : weekPattern === 'weekB'
-                ? 'bg-amber-50 text-amber-900 border-b-amber-200'
-                : 'bg-[#EBEFF3] text-[#374355]';
+                ? 'bg-amber-50/70 text-amber-900 border-b-amber-200'
+                : 'bg-slate-50 text-slate-700';
 
     const colWidthClass = isCompactSunday
-        ? 'w-11 sm:w-12 lg:w-14 flex-shrink-0 bg-[#F4F6F9]'
-        : 'flex-1 min-w-[115px] sm:min-w-[130px] lg:min-w-[140px] bg-white';
+        ? 'w-11 sm:w-12 lg:w-14 flex-shrink-0 bg-slate-50/60'
+        : 'flex-1 min-w-[125px] sm:min-w-[140px] lg:min-w-[155px] bg-white';
 
     return (
-        <div className={`border-r border-[#ADB9C9] relative group flex flex-col ${colWidthClass}`}>
+        <div className={`border-r border-slate-200 last:border-r-0 relative group flex flex-col ${colWidthClass}`}>
             {/* Header */}
             <div
                 title={day}
-                className={`h-10 border-b border-[#ADB9C9] flex items-center justify-center font-bold sticky top-0 z-10 shadow-sm box-border ${headerStyle} ${isCompactSunday ? 'text-[11px]' : 'text-sm'}`}
+                className={`h-10 border-b border-slate-200 flex items-center justify-center font-semibold sticky top-0 z-10 box-border ${headerStyle} ${isCompactSunday ? 'text-[11px]' : 'text-xs'}`}
             >
                 <span>{shortHeaderLabel}</span>
                 {offGridAppointments.length > 0 && (
                     <button
                         onClick={() => onEditAppt(offGridAppointments[0])}
                         title={`${t.off_grid_notice}: ${offGridAppointments.map(a => a.title).join(', ')}`}
-                        className="absolute right-1.5 text-[9px] font-bold bg-[#FF9947]/20 text-[#d97526] px-1.5 py-0.5 rounded border border-[#FF9947]/40 hover:bg-[#FF9947]/30"
+                        className="absolute right-1.5 text-[9px] font-semibold bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded border border-amber-200 hover:bg-amber-100"
                     >
                         {offGridAppointments.length} &lt;8am
                     </button>
@@ -96,7 +96,7 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                 {Array.from({ length: CONSTANTS.END_HOUR - CONSTANTS.START_HOUR }).map((_, i) => (
                     <div
                         key={i}
-                        className={`border-t border-[#EBEFF3] transition-colors box-border first:border-t-0 ${isCompactSunday ? 'hover:bg-[#E5EAF0]/70' : 'hover:bg-[#EBEFF3]/40'}`}
+                        className={`border-t border-slate-100 transition-colors box-border first:border-t-0 ${isCompactSunday ? 'hover:bg-slate-100/70' : 'hover:bg-slate-50'}`}
                         style={{ height: CONSTANTS.PIXELS_PER_HOUR }}
                         onClick={(e) => {
                             const rect = e.currentTarget.getBoundingClientRect();
@@ -117,7 +117,11 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                     const effTime = Logic.getEffectiveTime(appt, dayIndex);
                     const minutesFromStart = (effTime.startHour - CONSTANTS.START_HOUR) * 60 + effTime.startMinute;
                     const top = (minutesFromStart / 60) * CONSTANTS.PIXELS_PER_HOUR;
-                    const height = Math.max(24, (effTime.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
+                    const height = Math.max(26, (effTime.durationMinutes / 60) * CONSTANTS.PIXELS_PER_HOUR);
+
+                    const endTotal = effTime.startHour * 60 + effTime.startMinute + effTime.durationMinutes;
+                    const endHour = Math.floor(endTotal / 60);
+                    const endMinute = endTotal % 60;
 
                     const colorStyles = Logic.getApptColor(appt);
 
@@ -134,13 +138,26 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                     const isMismatch = scheduledCount !== appt.targetLessons;
 
                     const bgClass = appt.isSubstitute
-                        ? 'bg-gray-100 bg-striped border-gray-400 text-gray-700'
-                        : `${colorStyles.light} ${colorStyles.border} ${colorStyles.text}`;
+                        ? 'bg-slate-100 bg-striped border-l-slate-400 text-slate-700'
+                        : hasConflict
+                            ? `${colorStyles.light} border-l-rose-500 ring-1 ring-rose-300 ${colorStyles.text}`
+                            : `${colorStyles.light} ${colorStyles.border} ${colorStyles.text}`;
 
                     const hasTextbooks = appt.textbooks && appt.textbooks.length > 0;
                     const studentCount = appt.roster ? appt.roster.length : 0;
-
                     const freqBadge = Logic.formatWeeksBadge(effectiveWeeks, lang);
+                    const timeRange = `${Logic.formatTime(effTime.startHour, effTime.startMinute)} – ${Logic.formatTime(endHour, endMinute)} (${effTime.durationMinutes}m)`;
+
+                    const tooltipParts = [
+                        appt.title || t.new_lesson,
+                        timeRange,
+                        appt.location ? `📍 ${appt.location}` : '',
+                        studentCount > 0 ? `${studentCount} ${t.students}` : '',
+                        hasTextbooks ? `Books: ${appt.textbooks?.join(', ')}` : '',
+                        appt.tags && appt.tags.length > 0 ? appt.tags.map(tg => `#${tg}`).join(' ') : '',
+                        `Scheduled: ${scheduledCount}/${appt.targetLessons}`,
+                        hasConflict ? `⚠ ${t.conflicts}` : ''
+                    ].filter(Boolean);
 
                     return (
                         <div
@@ -148,71 +165,75 @@ export const DayColumn: React.FC<DayColumnProps> = React.memo(({
                             draggable
                             onDragStart={(e) => e.dataTransfer.setData("text/plain", appt.id)}
                             onClick={(e) => { e.stopPropagation(); onEditAppt(appt); }}
-                            className={`absolute rounded px-1.5 py-1 text-[10px] border-l-4 shadow-sm cursor-pointer hover:shadow-md hover:scale-[1.01] transition-all overflow-hidden flex flex-col justify-between box-border ${bgClass}`}
+                            title={tooltipParts.join('\n')}
+                            className={`absolute rounded-md px-2 py-1.5 text-[10px] border-l-[3px] border border-black/[0.04] cursor-pointer hover:shadow-md hover:brightness-[0.98] transition-all overflow-hidden flex flex-col justify-between box-border ${bgClass}`}
                             style={{
-                                top: `${top}px`,
-                                height: `${height}px`,
-                                left: `${left}%`,
-                                width: `${width}%`,
+                                top: `${top + 1}px`,
+                                height: `${Math.max(24, height - 2)}px`,
+                                left: `calc(${left}% + 2px)`,
+                                width: `calc(${width}% - 4px)`,
                                 zIndex: 10 + layout.col
                             }}
                         >
-                            {/* Top Line: Title & Time */}
-                            <div className="flex justify-between items-start leading-none mb-0.5 gap-1">
-                                <div className="font-bold truncate text-[11px]">{appt.title || t.new_lesson}</div>
-                                <div className="opacity-75 text-[9px] whitespace-nowrap">{Logic.formatTime(effTime.startHour, effTime.startMinute)}</div>
+                            {/* Primary Content: Title + Time + Week A/B */}
+                            <div className="min-w-0">
+                                <div className="flex items-start justify-between gap-1">
+                                    <div className="font-semibold truncate text-[11px] leading-snug">{appt.title || t.new_lesson}</div>
+                                    {hasConflict && <AlertTriangle size={11} className="text-rose-600 flex-shrink-0 mt-0.5" />}
+                                </div>
+                                {height >= 38 && (
+                                    <div className="opacity-80 text-[10px] leading-tight truncate tabular-nums">
+                                        {Logic.formatTime(effTime.startHour, effTime.startMinute)} ({effTime.durationMinutes}m)
+                                    </div>
+                                )}
+                                {height >= 54 && (freqBadge || appt.isSubstitute) && (
+                                    <div className="flex items-center flex-wrap gap-1 mt-1">
+                                        {freqBadge && (
+                                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-semibold leading-none whitespace-nowrap ${freqBadge.cls}`}>
+                                                {freqBadge.label}
+                                            </span>
+                                        )}
+                                        {appt.isSubstitute && (
+                                            <span className="text-[9px] font-semibold italic text-slate-600 bg-white/70 px-1 rounded">{t.sub}</span>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
-                            {(freqBadge || appt.isSubstitute) && (
-                                <div className="flex items-center flex-wrap gap-1 mb-0.5">
-                                    {freqBadge && (
-                                        <span className={`px-1 py-0.5 rounded text-[8px] font-bold leading-none whitespace-nowrap shadow-sm ${freqBadge.cls}`}>
-                                            {freqBadge.label}
-                                        </span>
-                                    )}
-                                    {appt.isSubstitute && (
-                                        <span className="text-[9px] font-bold italic text-gray-500">{t.sub}</span>
-                                    )}
+                            {/* Quiet Secondary Metadata Line (only when card is tall enough) */}
+                            {height >= 72 && (
+                                <div className="flex items-center justify-between gap-1 mt-auto pt-1 min-w-0">
+                                    <div className="flex items-center gap-1 min-w-0">
+                                        {appt.location && (
+                                            <span className="text-[9px] text-slate-600 truncate max-w-[110px]">
+                                                {appt.location}
+                                            </span>
+                                        )}
+                                        {studentCount > 0 && (
+                                            <span className="bg-white/70 px-1 rounded text-slate-600 flex items-center gap-0.5 text-[9px] font-medium flex-shrink-0 tabular-nums">
+                                                <Users size={9} />{studentCount}
+                                            </span>
+                                        )}
+                                        {hasTextbooks && (
+                                            <span className="bg-white/70 p-0.5 rounded text-slate-600 flex items-center flex-shrink-0">
+                                                <Book size={9} />
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center gap-1 flex-shrink-0">
+                                        {appt.tags && appt.tags.length > 0 && (
+                                            <span className="bg-white/70 text-slate-600 px-1 rounded text-[9px] font-medium truncate max-w-[68px]">
+                                                #{appt.tags[0]}
+                                            </span>
+                                        )}
+                                        {isMismatch && !appt.isSubstitute && (
+                                            <span className="font-semibold text-rose-700 text-[9px] bg-rose-50/90 px-1 rounded border border-rose-200/70 tabular-nums">
+                                                {scheduledCount}/{appt.targetLessons}
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
                             )}
-
-                            {/* Bottom Line: Metadata & Indicators */}
-                            <div className="flex justify-between items-end mt-auto gap-1">
-                                <div className="flex items-center gap-1 min-w-0">
-                                    {appt.location && (
-                                        <div className="text-[9px] bg-white/60 px-1 rounded text-[#374355] truncate max-w-[90px]">
-                                            {appt.location}
-                                        </div>
-                                    )}
-                                    {studentCount > 0 && (
-                                        <div className="bg-white/60 px-1 rounded text-[#374355] flex items-center gap-0.5 text-[9px] font-bold" title={`${studentCount} ${t.students}`}>
-                                            <Users size={9} strokeWidth={2.5} />
-                                            <span>{studentCount}</span>
-                                        </div>
-                                    )}
-                                    {hasTextbooks && (
-                                        <div className="bg-white/60 p-0.5 rounded text-[#374355] flex items-center" title={appt.textbooks?.join(', ')}>
-                                            <Book size={9} strokeWidth={2.5} />
-                                        </div>
-                                    )}
-                                    {appt.tags && appt.tags.length > 0 && (
-                                        <div
-                                            className="bg-[#A939B9]/15 text-[#8a2b98] px-1 rounded text-[8px] font-bold truncate max-w-[64px]"
-                                            title={appt.tags.join(', ')}
-                                        >
-                                            #{appt.tags[0]}{appt.tags.length > 1 ? ` +${appt.tags.length - 1}` : ''}
-                                        </div>
-                                    )}
-                                </div>
-                                <div className="flex gap-1 ml-auto flex-shrink-0">
-                                    {hasConflict && <AlertTriangle size={12} className="text-[#D1335B] font-bold animate-pulse" />}
-                                    {isMismatch && !appt.isSubstitute && (
-                                        <span className="font-bold text-[#D1335B] text-[9px] bg-white/60 px-1 rounded" title={`${scheduledCount} / ${appt.targetLessons}`}>
-                                            {t.mismatch}
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
                         </div>
                     );
                 })}

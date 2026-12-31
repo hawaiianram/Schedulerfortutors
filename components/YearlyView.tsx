@@ -26,7 +26,9 @@ import {
     Send,
     Building2,
     ArrowRightLeft,
-    Clock
+    Clock,
+    SlidersHorizontal,
+    CheckCircle2
 } from 'lucide-react';
 import { SubstituteModal } from './SubstituteModal';
 import { MiniCalendarDatePicker } from './MiniCalendarDatePicker';
@@ -98,8 +100,29 @@ export const YearlyView: React.FC<Props> = ({
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [conflictsOnly, setConflictsOnly] = useState(false);
     const [sortBy, setSortBy] = useState<SortOption>('title_asc');
+    const [showTargets, setShowTargets] = useState(true);
+    const [isFiltersPopoverOpen, setIsFiltersPopoverOpen] = useState(false);
     const filterRef = useRef<HTMLDivElement>(null);
+    const popoverRef = useRef<HTMLDivElement>(null);
     const t = CONSTANTS.TRANSLATIONS[lang];
+
+    useEffect(() => {
+        if (!isFiltersPopoverOpen) return;
+        const onDown = (e: MouseEvent) => {
+            if (!popoverRef.current?.contains(e.target as Node)) {
+                setIsFiltersPopoverOpen(false);
+            }
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setIsFiltersPopoverOpen(false);
+        };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, [isFiltersPopoverOpen]);
 
     const nationalHolidays = useMemo(
         () => Logic.getAcademicYearHolidays(academicYearStart),
@@ -481,7 +504,13 @@ export const YearlyView: React.FC<Props> = ({
         return { activeLessons, displayLessons, hasConflict };
     };
 
-    const getDayStyles = (dateStr: string, date: Date) => {
+    const getDayStyles = (dateStr: string, date: Date): {
+        className: string;
+        style?: React.CSSProperties;
+        dotColor?: string;
+        isConflict?: boolean;
+        isSolidBg?: boolean;
+    } => {
         const isHoliday = nationalHolidays[dateStr];
         const isPersonal = personalHolidays[dateStr];
         const dayEvents = eventsByDate.get(dateStr) || [];
@@ -490,11 +519,22 @@ export const YearlyView: React.FC<Props> = ({
         if (blockingEvent) {
             const evStyle = Logic.getEventCategoryStyle(blockingEvent.category);
             return {
-                className: `${evStyle.bg} text-white font-bold cursor-pointer hover:opacity-90 shadow-sm`
+                className: `${evStyle.bg} text-white font-semibold cursor-pointer hover:opacity-90`,
+                isSolidBg: true
             };
         }
-        if (isPersonal) return { className: 'bg-[#374355] text-white cursor-pointer hover:bg-[#53657D]' };
-        if (isHoliday) return { className: 'bg-[#D1335B]/10 text-[#D1335B] font-bold cursor-default' };
+        if (isPersonal) {
+            return {
+                className: 'bg-slate-800 text-white font-semibold cursor-pointer hover:bg-slate-700',
+                isSolidBg: true
+            };
+        }
+        if (isHoliday) {
+            return {
+                className: 'bg-rose-50 text-rose-700 border border-rose-200/80 font-semibold cursor-pointer hover:bg-rose-100/70',
+                isSolidBg: true
+            };
+        }
 
         const m = date.getMonth();
         const d = date.getDate();
@@ -504,41 +544,55 @@ export const YearlyView: React.FC<Props> = ({
 
         if (conflictsOnly) {
             if (hasConflict) {
-                return { className: 'bg-[#D1335B] text-white font-bold animate-pulse cursor-pointer shadow-sm ring-2 ring-[#D1335B]/50' };
+                return {
+                    className: 'bg-rose-50 text-rose-700 font-bold cursor-pointer ring-1 ring-rose-300',
+                    dotColor: '#E11D48',
+                    isConflict: true
+                };
             }
-            if (isSummer) return { className: 'bg-[#FF9947]/10 text-[#FF9947] cursor-pointer' };
-            return { className: 'hover:bg-[#EBEFF3] cursor-pointer text-[#C9D3DF]' };
+            if (isSummer) return { className: 'bg-orange-50/50 text-orange-400 cursor-pointer' };
+            return { className: 'hover:bg-slate-100 cursor-pointer text-slate-300' };
         }
-
-        if (hasConflict) return { className: 'bg-[#D1335B] text-white font-bold animate-pulse cursor-pointer shadow-sm ring-2 ring-[#D1335B]/50' };
 
         const hasInfoEvent = dayEvents.length > 0;
         const clientBlackoutLabel = activeClientBlackoutMap[dateStr];
 
+        if (hasConflict) {
+            return {
+                className: 'bg-rose-50/90 text-rose-700 font-bold cursor-pointer ring-1 ring-rose-300 hover:bg-rose-100/70',
+                dotColor: '#E11D48',
+                isConflict: true
+            };
+        }
+
+        if (clientBlackoutLabel && displayLessons.length === 0) {
+            return {
+                className: 'bg-purple-50 text-purple-700 font-semibold cursor-pointer hover:bg-purple-100/70 border border-purple-200/60',
+                isSolidBg: true
+            };
+        }
+
+        if (hasInfoEvent && displayLessons.length === 0) {
+            const evStyle = Logic.getEventCategoryStyle(dayEvents[0].category);
+            return {
+                className: `${evStyle.softBg} ${evStyle.text} font-semibold cursor-pointer border ${evStyle.border}`,
+                isSolidBg: true
+            };
+        }
+
         if (displayLessons.length > 0) {
             const appt = displayLessons[0];
             const color = Logic.getApptColor(appt);
-
             return {
-                className: `font-bold cursor-pointer hover:bg-gray-50 border-b-4 ${clientBlackoutLabel ? 'bg-[#5E35B1]/10 ring-1 ring-[#5E35B1]/40 ring-inset' : (hasInfoEvent ? 'ring-2 ring-[#F59E0B]/70 ring-inset bg-[#F59E0B]/10' : (isSummer ? 'bg-[#FF9947]/5' : ''))}`,
-                style: { color: color.hex, borderColor: color.hex }
+                className: `font-semibold cursor-pointer hover:bg-slate-100/90 ${clientBlackoutLabel ? 'bg-purple-50/60 ring-1 ring-purple-200 ring-inset' : (hasInfoEvent ? 'bg-amber-50/60 ring-1 ring-amber-200 ring-inset' : (isSummer ? 'bg-orange-50/40' : ''))}`,
+                style: { color: color.hex },
+                dotColor: color.hex
             };
         }
 
-        if (clientBlackoutLabel) {
-            return {
-                className: 'bg-[#5E35B1]/15 text-[#5E35B1] font-bold cursor-pointer hover:bg-[#5E35B1]/25 ring-1 ring-[#5E35B1]/30 ring-inset'
-            };
-        }
+        if (isSummer) return { className: 'bg-orange-50/60 text-orange-700/80 hover:bg-orange-100/60 cursor-pointer' };
 
-        if (hasInfoEvent) {
-            const evStyle = Logic.getEventCategoryStyle(dayEvents[0].category);
-            return { className: `${evStyle.softBg} ${evStyle.text} font-bold cursor-pointer ring-1 ${evStyle.border}` };
-        }
-
-        if (isSummer) return { className: 'bg-[#FF9947]/10 text-[#FF9947]' };
-
-        return { className: 'hover:bg-[#EBEFF3] cursor-pointer text-[#8393A7]' };
+        return { className: 'hover:bg-slate-100 cursor-pointer text-slate-600' };
     };
 
     const toggleLessonStatus = (appt: Appointment, dateStr: string) => {
@@ -597,272 +651,348 @@ export const YearlyView: React.FC<Props> = ({
         ? appointments.filter(a => a.daysOfWeek && a.daysOfWeek.includes(selectedDateObj.getDay()))
         : [];
 
+    const secondaryFilterCount =
+        (clientFilter !== 'all' ? 1 : 0) +
+        (tagFilter !== 'all' ? 1 : 0) +
+        (frequencyFilter !== 'all' ? 1 : 0) +
+        (statusFilter !== 'all' ? 1 : 0) +
+        (selectedFilters.length > 0 ? 1 : 0) +
+        (dayFilters.length > 0 ? 1 : 0) +
+        (conflictsOnly ? 1 : 0);
+
     return (
-        <div className="flex-1 min-h-0 p-2.5 sm:p-4 lg:p-8 bg-[#EBEFF3] overflow-y-auto">
+        <div className="flex-1 min-h-0 p-3 sm:p-5 lg:p-6 bg-slate-50 overflow-y-auto">
             <div className="max-w-[1920px] mx-auto pb-16">
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-3 lg:mb-4 gap-2 lg:gap-4">
+                {/* Header + Aligned Inline Legend */}
+                <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-4 gap-3">
                     <div>
-                        <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-[#374355]">{t.acad_cal} {yearLabel}</h2>
-                        <p className="hidden sm:block text-[#8393A7] text-xs lg:text-sm">{t.manage_hint}</p>
+                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">{t.acad_cal} {yearLabel}</h2>
+                        <p className="hidden sm:block text-slate-500 text-xs mt-0.5">{t.manage_hint}</p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 lg:gap-3 text-[10px] sm:text-xs font-bold text-[#53657D]">
-                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#D1335B]/20 rounded"></span> {t.nat_holiday}</div>
-                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#374355] rounded"></span> {t.pers_holiday}</div>
-                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#00897B] rounded"></span> {t.travel_legend}</div>
-                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#5E35B1] rounded"></span> {t.no_lesson_event_legend}</div>
-                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#F59E0B] rounded-full"></span> {t.special_event_legend}</div>
-                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#4F46E5] rounded-full ring-1 ring-white"></span> {t.sub_dispatched_legend}</div>
-                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 border-b-4 border-[#0081D5] bg-white"></span> {t.lesson_day}</div>
-                        <div className="flex items-center gap-1"><span className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-[#D1335B] rounded"></span> {t.conflict}</div>
+                    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11px] font-medium text-slate-600">
+                        <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-rose-100 border border-rose-300 rounded-sm"></span> {t.nat_holiday}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-slate-800 rounded-sm"></span> {t.pers_holiday}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-teal-600 rounded-sm"></span> {t.travel_legend}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-purple-600 rounded-sm"></span> {t.no_lesson_event_legend}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-amber-500 rounded-sm"></span> {t.special_event_legend}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-indigo-600 rounded-full"></span> {t.sub_dispatched_legend}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-2 h-2 bg-[#0081D5] rounded-full"></span> {t.lesson_day}</div>
+                        <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-rose-500 rounded-sm"></span> {t.conflict}</div>
                     </div>
                 </div>
 
-                {/* Filter & Sort Control Bar (Desktop only for clean mobile experience) */}
+                {/* Compact Single-Row Toolbar */}
                 {appointments.length > 0 && (
-                    <div className="hidden lg:block bg-white border border-[#ADB9C9] rounded-xl shadow-sm p-3 mb-6 space-y-3">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                            {/* Search Input */}
-                            <div className="relative flex-1 min-w-[200px] max-w-xs">
-                                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8393A7]" />
-                                <input
-                                    type="text"
-                                    value={searchText}
-                                    onChange={(e) => setSearchText(e.target.value)}
-                                    placeholder={t.search_classes_short}
-                                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#ADB9C9] rounded-lg bg-[#EBEFF3]/40 focus:bg-white focus:ring-2 focus:ring-[#0081D5] outline-none text-[#374355]"
-                                />
-                            </div>
-
-                            {/* Location Filter */}
-                            <div className="relative flex items-center">
-                                <MapPin size={13} className="absolute left-2.5 text-[#8393A7] pointer-events-none" />
-                                <select
-                                    value={locationFilter}
-                                    onChange={(e) => setLocationFilter(e.target.value)}
-                                    aria-label={t.all_locations}
-                                    className={`pl-7 pr-3 py-1.5 text-xs font-bold border rounded-lg cursor-pointer outline-none focus:ring-2 focus:ring-[#0081D5] ${locationFilter !== 'all' ? 'bg-[#0081D5]/10 border-[#0081D5] text-[#0081D5]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
-                                >
-                                    <option value="all">{t.all_locations}</option>
-                                    {locationOptions.values.map(loc => (
-                                        <option key={loc} value={loc}>{loc}</option>
-                                    ))}
-                                    {locationOptions.hasEmpty && (
-                                        <option value="__none__">{t.no_location}</option>
-                                    )}
-                                </select>
-                            </div>
-
-                            {/* Client Filter */}
-                            {clients.length > 0 && (
-                                <div className="relative flex items-center">
-                                    <Building2 size={13} className="absolute left-2.5 text-[#00897B] pointer-events-none" />
-                                    <select
-                                        value={clientFilter}
-                                        onChange={(e) => setClientFilter(e.target.value)}
-                                        aria-label={t.client_all_filter}
-                                        className={`pl-7 pr-3 py-1.5 text-xs font-bold border rounded-lg cursor-pointer outline-none focus:ring-2 focus:ring-[#00897B] ${clientFilter !== 'all' ? 'bg-[#00897B]/10 border-[#00897B] text-[#00897B]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
-                                    >
-                                        <option value="all">{t.client_all_filter}</option>
-                                        {clients.map(c => (
-                                            <option key={c.id} value={c.id}>{c.name}</option>
-                                        ))}
-                                        <option value="__none__">{t.client_unassigned_label}</option>
-                                    </select>
-                                </div>
-                            )}
-
-                            {/* Tag Filter */}
-                            <div className="relative flex items-center">
-                                <Tag size={13} className="absolute left-2.5 text-[#A939B9] pointer-events-none" />
-                                <select
-                                    value={tagFilter}
-                                    onChange={(e) => setTagFilter(e.target.value)}
-                                    aria-label={t.all_tags}
-                                    className={`pl-7 pr-3 py-1.5 text-xs font-bold border rounded-lg cursor-pointer outline-none focus:ring-2 focus:ring-[#A939B9] ${tagFilter !== 'all' ? 'bg-[#A939B9]/10 border-[#A939B9] text-[#A939B9]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
-                                >
-                                    <option value="all">{t.all_tags}</option>
-                                    {tagOptions.values.map(tag => (
-                                        <option key={tag} value={tag}>{tag}</option>
-                                    ))}
-                                    {tagOptions.hasEmpty && (
-                                        <option value="__none__">{t.no_tag}</option>
-                                    )}
-                                </select>
-                            </div>
-
-                            {/* Frequency Filter */}
-                            <select
-                                value={frequencyFilter}
-                                onChange={(e) => setFrequencyFilter(e.target.value as FrequencyFilter)}
-                                aria-label={t.all_frequencies}
-                                className={`px-2.5 py-1.5 text-xs font-bold border rounded-lg cursor-pointer outline-none focus:ring-2 focus:ring-[#0081D5] ${frequencyFilter !== 'all' ? 'bg-[#0081D5]/10 border-[#0081D5] text-[#0081D5]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
-                            >
-                                <option value="all">{t.all_frequencies}</option>
-                                <option value="Weekly">{t.freq_weekly}</option>
-                                <option value="1st_3rd">{t.freq_1_3}</option>
-                                <option value="2nd_4th">{t.freq_2_4}</option>
-                                <option value="Monthly">{t.freq_monthly}</option>
-                            </select>
-
-                            {/* Quota Status Filter */}
-                            <select
-                                value={statusFilter}
-                                onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-                                aria-label={t.all_statuses}
-                                className={`px-2.5 py-1.5 text-xs font-bold border rounded-lg cursor-pointer outline-none focus:ring-2 focus:ring-[#0081D5] ${statusFilter !== 'all' ? 'bg-[#0081D5]/10 border-[#0081D5] text-[#0081D5]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
-                            >
-                                <option value="all">{t.all_statuses}</option>
-                                <option value="under">{t.status_under}</option>
-                                <option value="met">{t.status_met}</option>
-                                <option value="over">{t.status_over}</option>
-                            </select>
-
-                            {/* Multi-Select Specific Classes Dropdown */}
-                            <div className="relative" ref={filterRef}>
+                    <div className="bg-white border border-slate-200 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] px-3 py-2 mb-5 flex flex-wrap items-center gap-2.5">
+                        {/* Search Input */}
+                        <div className="relative flex-1 min-w-[180px] max-w-xs">
+                            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input
+                                type="text"
+                                value={searchText}
+                                onChange={(e) => setSearchText(e.target.value)}
+                                placeholder={t.search_classes_short}
+                                className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50/60 focus:bg-white focus:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5]/20 outline-none text-slate-800 placeholder:text-slate-400"
+                            />
+                            {searchText && (
                                 <button
-                                    onClick={() => setIsFilterOpen(!isFilterOpen)}
-                                    className={`border ${selectedFilters.length > 0 || isFilterOpen ? 'border-[#0081D5] bg-[#0081D5]/10 text-[#0081D5]' : 'border-[#ADB9C9] bg-white text-[#374355]'} rounded-lg px-3 py-1.5 flex items-center gap-2 hover:bg-gray-50 transition-colors whitespace-nowrap text-xs font-bold`}
+                                    type="button"
+                                    onClick={() => setSearchText('')}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                                 >
-                                    <Filter size={13} />
-                                    <span>
-                                        {selectedFilters.length === 0 ? t.all_classes : `${selectedFilters.length} ${t.selected}`}
-                                    </span>
-                                    <ChevronDown size={13} />
+                                    <X size={12} />
                                 </button>
-
-                                {isFilterOpen && (
-                                    <div className="absolute top-full right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-[#ADB9C9] z-20 overflow-hidden">
-                                        <div className="p-2 border-b border-[#EBEFF3] bg-gray-50 flex justify-between items-center">
-                                            <span className="text-xs font-bold text-[#8393A7] uppercase tracking-wide px-2 py-1">{t.filter_calendars}</span>
-                                            {selectedFilters.length > 0 && (
-                                                <button onClick={() => setSelectedFilters([])} className="text-xs text-[#0081D5] font-bold hover:underline px-2 py-1">{t.clear_btn}</button>
-                                            )}
-                                        </div>
-                                        <div className="max-h-64 overflow-y-auto p-2 space-y-1">
-                                            {sortAppointments(appointments).map(a => (
-                                                <div
-                                                    key={a.id}
-                                                    onClick={() => toggleFilter(a.id)}
-                                                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-[#EBEFF3] cursor-pointer transition-colors"
-                                                >
-                                                    <div className={`${selectedFilters.includes(a.id) ? 'text-[#0081D5]' : 'text-[#ADB9C9]'}`}>
-                                                        {selectedFilters.includes(a.id) ? <CheckSquare size={15} /> : <Square size={15} />}
-                                                    </div>
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="text-xs font-bold text-[#374355] truncate">{a.title || t.new_lesson}</div>
-                                                        {a.location && <div className="text-[10px] text-[#8393A7] truncate">{a.location}</div>}
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Conflicts Only Toggle */}
-                            <button
-                                onClick={() => setConflictsOnly(v => !v)}
-                                className={`px-2.5 py-1.5 text-xs font-bold border rounded-lg flex items-center gap-1.5 transition-colors whitespace-nowrap ${conflictsOnly ? 'bg-[#D1335B] border-[#D1335B] text-white shadow-sm' : 'bg-white border-[#ADB9C9] text-[#53657D] hover:border-[#D1335B] hover:text-[#D1335B]'}`}
-                            >
-                                <AlertTriangle size={13} />
-                                {t.conflicts_only_label}
-                            </button>
-
-                            {/* Sort Dropdown */}
-                            <div className="relative flex items-center ml-auto">
-                                <ArrowUpDown size={13} className="absolute left-2.5 text-[#8393A7] pointer-events-none" />
-                                <select
-                                    value={sortBy}
-                                    onChange={(e) => setSortBy(e.target.value as SortOption)}
-                                    aria-label={t.sort_by}
-                                    className="pl-7 pr-3 py-1.5 text-xs font-bold border border-[#ADB9C9] rounded-lg bg-white text-[#374355] cursor-pointer outline-none focus:ring-2 focus:ring-[#0081D5]"
-                                >
-                                    <option value="title_asc">{t.sort_title_asc}</option>
-                                    <option value="title_desc">{t.sort_title_desc}</option>
-                                    <option value="client">{t.sort_client}</option>
-                                    <option value="location">{t.sort_location}</option>
-                                    <option value="tag">{t.sort_tag}</option>
-                                    <option value="day_time">{t.sort_day_time}</option>
-                                    <option value="progress_asc">{t.sort_progress_asc}</option>
-                                    <option value="shortfall_desc">{t.sort_shortfall_desc}</option>
-                                    <option value="sched_desc">{t.sort_sched_desc}</option>
-                                    <option value="sched_asc">{t.sort_sched_asc}</option>
-                                </select>
-                            </div>
+                            )}
                         </div>
 
-                        {/* Day of Week Filter Pills + Match Counter */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EBEFF3]">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                    onClick={() => setDayFilters([])}
-                                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors ${dayFilters.length === 0 ? 'bg-[#374355] text-white border-[#374355]' : 'bg-white text-[#53657D] border-[#ADB9C9] hover:bg-[#EBEFF3]'}`}
-                                >
-                                    {t.all_days}
-                                </button>
-                                {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map((dayName, idx) => {
-                                    const active = dayFilters.includes(idx);
-                                    return (
-                                        <button
-                                            key={idx}
-                                            onClick={() => toggleDayFilter(idx)}
-                                            className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors ${active ? 'bg-[#0081D5] text-white border-[#0081D5] shadow-sm' : 'bg-white text-[#53657D] border-[#ADB9C9] hover:bg-[#EBEFF3]'}`}
-                                        >
-                                            {dayName}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            <div className="flex items-center gap-3 text-xs">
-                                <span className="text-[#53657D] font-medium">
-                                    <strong className="text-[#374355]">{filteredAppointments.length}</strong> {t.of_total} {appointments.length} {t.matching_classes}
-                                </span>
-                                {hasActiveFilter && (
-                                    <button
-                                        onClick={clearAllFilters}
-                                        className="text-[#D1335B] hover:underline font-bold flex items-center gap-1"
-                                    >
-                                        <RotateCcw size={12} /> {t.clear_filters}
-                                    </button>
+                        {/* Primary Filter: All Locations */}
+                        <div className="relative flex items-center">
+                            <MapPin size={13} className="absolute left-2.5 text-slate-400 pointer-events-none" />
+                            <select
+                                value={locationFilter}
+                                onChange={(e) => setLocationFilter(e.target.value)}
+                                aria-label={t.all_locations}
+                                className={`pl-7 pr-3 py-1.5 text-xs font-medium border rounded-lg cursor-pointer outline-none focus:border-[#0081D5] ${locationFilter !== 'all' ? 'bg-[#0081D5]/5 border-[#0081D5]/40 text-[#0081D5]' : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'}`}
+                            >
+                                <option value="all">{t.all_locations}</option>
+                                {locationOptions.values.map(loc => (
+                                    <option key={loc} value={loc}>{loc}</option>
+                                ))}
+                                {locationOptions.hasEmpty && (
+                                    <option value="__none__">{t.no_location}</option>
                                 )}
-                            </div>
+                            </select>
+                        </div>
+
+                        {/* Consolidated Filters (N) Popover */}
+                        <div className="relative" ref={popoverRef}>
+                            <button
+                                type="button"
+                                onClick={() => setIsFiltersPopoverOpen(v => !v)}
+                                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                                    secondaryFilterCount > 0 || isFiltersPopoverOpen
+                                        ? 'border-[#0081D5]/40 bg-[#0081D5]/5 text-[#0081D5]'
+                                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                }`}
+                            >
+                                <SlidersHorizontal size={13} />
+                                <span>{lang === 'ja' ? 'フィルター' : 'Filters'}</span>
+                                {secondaryFilterCount > 0 && (
+                                    <span className="px-1.5 rounded-full bg-[#0081D5] text-white text-[10px] font-bold tabular-nums leading-4">
+                                        {secondaryFilterCount}
+                                    </span>
+                                )}
+                            </button>
+
+                            {isFiltersPopoverOpen && (
+                                <div className="absolute left-0 sm:left-auto sm:right-0 lg:left-0 mt-1.5 w-80 sm:w-[340px] bg-white rounded-xl shadow-xl border border-slate-200 p-4 z-30 space-y-3.5 text-xs">
+                                    <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                                        <span className="font-semibold text-slate-900">{lang === 'ja' ? '詳細フィルター・並び替え' : 'Filters & Sort'}</span>
+                                        {hasActiveFilter && (
+                                            <button
+                                                type="button"
+                                                onClick={clearAllFilters}
+                                                className="text-[11px] font-medium text-rose-600 hover:underline flex items-center gap-1"
+                                            >
+                                                <RotateCcw size={11} /> {t.clear_filters}
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-2.5">
+                                        {clients.length > 0 && (
+                                            <div className="col-span-2">
+                                                <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 mb-1">
+                                                    <Building2 size={11} className="text-slate-400" /> {t.client_all_filter}
+                                                </label>
+                                                <select
+                                                    value={clientFilter}
+                                                    onChange={(e) => setClientFilter(e.target.value)}
+                                                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-[#0081D5]"
+                                                >
+                                                    <option value="all">{t.client_all_filter}</option>
+                                                    {clients.map(c => (
+                                                        <option key={c.id} value={c.id}>{c.name}</option>
+                                                    ))}
+                                                    <option value="__none__">{t.client_unassigned_label}</option>
+                                                </select>
+                                            </div>
+                                        )}
+
+                                        <div>
+                                            <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 mb-1">
+                                                <Tag size={11} className="text-slate-400" /> {t.all_tags}
+                                            </label>
+                                            <select
+                                                value={tagFilter}
+                                                onChange={(e) => setTagFilter(e.target.value)}
+                                                className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-[#0081D5]"
+                                            >
+                                                <option value="all">{t.all_tags}</option>
+                                                {tagOptions.values.map(tag => (
+                                                    <option key={tag} value={tag}>{tag}</option>
+                                                ))}
+                                                {tagOptions.hasEmpty && (
+                                                    <option value="__none__">{t.no_tag}</option>
+                                                )}
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">{t.all_frequencies}</label>
+                                            <select
+                                                value={frequencyFilter}
+                                                onChange={(e) => setFrequencyFilter(e.target.value as FrequencyFilter)}
+                                                className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-[#0081D5]"
+                                            >
+                                                <option value="all">{t.all_frequencies}</option>
+                                                <option value="Weekly">{t.freq_weekly}</option>
+                                                <option value="1st_3rd">{t.freq_1_3}</option>
+                                                <option value="2nd_4th">{t.freq_2_4}</option>
+                                                <option value="Monthly">{t.freq_monthly}</option>
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">{t.all_statuses}</label>
+                                            <select
+                                                value={statusFilter}
+                                                onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+                                                className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-[#0081D5]"
+                                            >
+                                                <option value="all">{t.all_statuses}</option>
+                                                <option value="under">{t.status_under}</option>
+                                                <option value="met">{t.status_met}</option>
+                                                <option value="over">{t.status_over}</option>
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 mb-1">
+                                                <ArrowUpDown size={11} className="text-slate-400" /> {t.sort_by}
+                                            </label>
+                                            <select
+                                                value={sortBy}
+                                                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                                                className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-[#0081D5]"
+                                            >
+                                                <option value="title_asc">{t.sort_title_asc}</option>
+                                                <option value="title_desc">{t.sort_title_desc}</option>
+                                                <option value="client">{t.sort_client}</option>
+                                                <option value="location">{t.sort_location}</option>
+                                                <option value="tag">{t.sort_tag}</option>
+                                                <option value="day_time">{t.sort_day_time}</option>
+                                                <option value="progress_asc">{t.sort_progress_asc}</option>
+                                                <option value="shortfall_desc">{t.sort_shortfall_desc}</option>
+                                                <option value="sched_desc">{t.sort_sched_desc}</option>
+                                                <option value="sched_asc">{t.sort_sched_asc}</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    {/* Day of Week Pills */}
+                                    <div>
+                                        <div className="text-[11px] font-semibold text-slate-600 mb-1.5">{t.all_days}</div>
+                                        <div className="flex flex-wrap gap-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => setDayFilters([])}
+                                                className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${dayFilters.length === 0 ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                                            >
+                                                {t.all_days}
+                                            </button>
+                                            {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map((dayName, idx) => {
+                                                const active = dayFilters.includes(idx);
+                                                return (
+                                                    <button
+                                                        key={idx}
+                                                        type="button"
+                                                        onClick={() => toggleDayFilter(idx)}
+                                                        className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${active ? 'bg-[#0081D5] text-white border-[#0081D5]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                                                    >
+                                                        {dayName}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* Specific Classes Multi-Select */}
+                                    <div className="relative" ref={filterRef}>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsFilterOpen(!isFilterOpen)}
+                                            className={`w-full border ${selectedFilters.length > 0 || isFilterOpen ? 'border-[#0081D5]/40 bg-[#0081D5]/5 text-[#0081D5]' : 'border-slate-200 bg-white text-slate-700'} rounded-lg px-2.5 py-1.5 flex items-center justify-between hover:bg-slate-50 transition-colors text-xs font-medium`}
+                                        >
+                                            <span className="flex items-center gap-1.5">
+                                                <Filter size={12} />
+                                                {selectedFilters.length === 0 ? t.all_classes : `${selectedFilters.length} ${t.selected}`}
+                                            </span>
+                                            <ChevronDown size={13} />
+                                        </button>
+                                        {isFilterOpen && (
+                                            <div className="mt-1.5 bg-white rounded-lg border border-slate-200 max-h-44 overflow-y-auto p-1.5 space-y-0.5">
+                                                {sortAppointments(appointments).map(a => (
+                                                    <div
+                                                        key={a.id}
+                                                        onClick={() => toggleFilter(a.id)}
+                                                        className="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-50 cursor-pointer"
+                                                    >
+                                                        <div className={selectedFilters.includes(a.id) ? 'text-[#0081D5]' : 'text-slate-300'}>
+                                                            {selectedFilters.includes(a.id) ? <CheckSquare size={14} /> : <Square size={14} />}
+                                                        </div>
+                                                        <span className="text-xs font-medium text-slate-700 truncate">{a.title || t.new_lesson}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Conflicts Only Toggle */}
+                                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                                        <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                                            <AlertTriangle size={13} className="text-rose-500" /> {t.conflicts_only_label}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={conflictsOnly}
+                                            onClick={() => setConflictsOnly(v => !v)}
+                                            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${conflictsOnly ? 'bg-rose-600' : 'bg-slate-200'}`}
+                                        >
+                                            <span className="inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform" style={{ transform: conflictsOnly ? 'translateX(18px)' : 'translateX(2px)' }} />
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Show Targets Toggle Switch */}
+                        <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-slate-200">
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={showTargets}
+                                onClick={() => setShowTargets(v => !v)}
+                                className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${showTargets ? 'bg-[#0081D5]' : 'bg-slate-200'}`}
+                            >
+                                <span className="inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform" style={{ transform: showTargets ? 'translateX(18px)' : 'translateX(2px)' }} />
+                            </button>
+                            <span className="text-xs font-medium text-slate-700 cursor-pointer select-none whitespace-nowrap" onClick={() => setShowTargets(v => !v)}>
+                                {lang === 'ja' ? '目標パネル表示' : 'Show Targets'}
+                            </span>
+                        </div>
+
+                        {/* Active Count & Clear */}
+                        <div className="ml-auto flex items-center gap-3 text-xs">
+                            {hasActiveFilter && (
+                                <button
+                                    type="button"
+                                    onClick={clearAllFilters}
+                                    className="text-rose-600 hover:underline font-medium flex items-center gap-1"
+                                >
+                                    <RotateCcw size={11} /> {t.clear_btn}
+                                </button>
+                            )}
+                            <span className="text-slate-500 font-medium tabular-nums whitespace-nowrap">
+                                <strong className="text-slate-800">{filteredAppointments.length}</strong> {t.classes_count}
+                            </span>
                         </div>
                     </div>
                 )}
 
                 {appointments.length === 0 && (
-                    <div className="mb-6 bg-white border border-[#ADB9C9] rounded-xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+                    <div className="mb-5 bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
                         <div>
-                            <div className="font-bold text-[#374355]">{t.empty_year_title} {yearLabel}</div>
-                            <p className="text-xs text-[#8393A7] mt-0.5">{t.empty_year_desc}</p>
+                            <div className="font-semibold text-slate-900">{t.empty_year_title} {yearLabel}</div>
+                            <p className="text-xs text-slate-500 mt-0.5">{t.empty_year_desc}</p>
                         </div>
                         <button
                             onClick={onOpenRollover}
-                            className="px-4 py-2 bg-[#0081D5] text-white rounded-lg text-sm font-bold hover:bg-[#0081D5]/90 flex items-center gap-2 whitespace-nowrap shadow-sm"
+                            className="px-4 py-2 bg-[#0081D5] text-white rounded-lg text-xs font-semibold hover:bg-[#0070ba] flex items-center gap-2 whitespace-nowrap shadow-sm"
                         >
-                            <CalendarPlus size={16} />
+                            <CalendarPlus size={15} />
                             {t.prepare_next_year}
                         </button>
                     </div>
                 )}
 
                 {activeClient && Object.keys(activeClientBlackoutMap).length > 0 && (
-                    <div className="mb-4 px-3 py-2 rounded-lg bg-[#5E35B1]/10 border border-[#5E35B1]/25 flex flex-wrap items-center justify-between gap-2 text-xs text-[#5E35B1]">
-                        <span className="inline-flex items-center gap-2 font-bold">
-                            <span className="w-3 h-3 rounded bg-[#5E35B1]/25 border border-[#5E35B1]/50 inline-block" />
+                    <div className="mb-4 px-3.5 py-2 rounded-lg bg-purple-50 border border-purple-200 flex flex-wrap items-center justify-between gap-2 text-xs text-purple-800">
+                        <span className="inline-flex items-center gap-2 font-medium">
+                            <span className="w-2.5 h-2.5 rounded-sm bg-purple-500 inline-block" />
                             {activeClient.name} — {t.client_blackout_legend}
                         </span>
-                        <span className="font-bold">
+                        <span className="font-semibold tabular-nums">
                             {Object.keys(activeClientBlackoutMap).length} {t.client_blackout_days_count}
                         </span>
                     </div>
                 )}
 
-                <div className="flex flex-col xl:flex-row gap-4 lg:gap-6 items-start">
+                <div className="flex flex-col xl:flex-row gap-4 lg:gap-5 items-start">
                     {/* Calendar Grid */}
-                    <div className="flex-1 w-full grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-6">
+                    <div className={`flex-1 w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${showTargets ? '2xl:grid-cols-4' : 'lg:grid-cols-4'} gap-3 sm:gap-4`}>
                         {months.map((monthDate) => {
                             const year = monthDate.getFullYear();
                             const month = monthDate.getMonth();
@@ -871,16 +1001,18 @@ export const YearlyView: React.FC<Props> = ({
                             const locale = lang === 'ja' ? 'ja-JP' : 'en-US';
 
                             return (
-                                <div key={`${year}-${month}`} className="bg-white rounded-lg shadow-sm border border-[#ADB9C9] p-2 sm:p-3 lg:p-4">
-                                    <h3 className="text-center font-bold mb-1.5 sm:mb-3 lg:mb-4 text-[11px] sm:text-sm lg:text-base text-[#53657D] border-b border-[#EBEFF3] pb-1 sm:pb-2">
-                                        {monthDate.toLocaleDateString(locale, { month: 'short', year: 'numeric' })}
+                                <div key={`${year}-${month}`} className="bg-white rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] border border-slate-200 p-3 sm:p-3.5">
+                                    <h3 className="text-center font-semibold mb-2.5 text-xs sm:text-sm text-slate-900 pb-2 border-b border-slate-100">
+                                        {monthDate.toLocaleDateString(locale, { month: 'long', year: 'numeric' })}
                                     </h3>
-                                    <div className="grid grid-cols-7 gap-0.5 sm:gap-1 text-center mb-1 sm:mb-2">
+                                    <div className="grid grid-cols-7 gap-0.5 text-center mb-1.5">
                                         {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map(d => (
-                                            <div key={d} className="text-[8px] sm:text-[10px] text-[#ADB9C9] uppercase font-bold">{d.slice(0, 2)}</div>
+                                            <div key={d} className="text-[10px] text-slate-400 uppercase font-medium">
+                                                {lang === 'ja' ? d : d.slice(0, 1)}
+                                            </div>
                                         ))}
                                     </div>
-                                    <div className="grid grid-cols-7 gap-0.5 sm:gap-1 text-[10px] sm:text-xs">
+                                    <div className="grid grid-cols-7 gap-1 text-xs">
                                         {Array.from({ length: firstDay }).map((_, i) => <div key={`empty-${i}`} />)}
                                         {Array.from({ length: daysInMonth }).map((_, i) => {
                                             const date = new Date(year, month, i + 1);
@@ -904,16 +1036,22 @@ export const YearlyView: React.FC<Props> = ({
                                                 <div
                                                     key={i}
                                                     onClick={() => setSelectedDate(dateStr)}
-                                                    className={`relative aspect-square flex items-center justify-center rounded transition-colors text-[10px] sm:text-xs ${styles.className}`}
+                                                    className={`relative aspect-square flex flex-col items-center justify-center rounded-md transition-colors text-[11px] tabular-nums ${styles.className}`}
                                                     style={styles.style}
                                                     title={tooltipParts.length > 0 ? tooltipParts.join(' • ') : dateStr}
                                                 >
-                                                    {i + 1}
-                                                    {hasSubDot && (
-                                                        <span className="absolute top-0.5 left-0.5 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#4F46E5] ring-1 ring-white" />
+                                                    <span className="leading-none">{i + 1}</span>
+                                                    {styles.dotColor && (
+                                                        <span
+                                                            className="w-1 h-1 rounded-full mt-0.5 flex-shrink-0"
+                                                            style={{ backgroundColor: styles.dotColor }}
+                                                        />
                                                     )}
-                                                    {hasInfoDot && (
-                                                        <span className="absolute top-0.5 right-0.5 w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-[#F59E0B]" />
+                                                    {hasSubDot && (
+                                                        <span className="absolute top-0.5 left-0.5 w-1.5 h-1.5 rounded-full bg-indigo-600 ring-1 ring-white" />
+                                                    )}
+                                                    {hasInfoDot && styles.dotColor && (
+                                                        <span className="absolute top-0.5 right-0.5 w-1 h-1 rounded-full bg-amber-500" />
                                                     )}
                                                 </div>
                                             );
@@ -924,79 +1062,84 @@ export const YearlyView: React.FC<Props> = ({
                         })}
                     </div>
 
-                    {/* Lesson Counts Sidebar (Desktop / large tablet) */}
-                    <div className="hidden lg:block w-full xl:w-80 flex-shrink-0 bg-white rounded-xl shadow-sm border border-[#ADB9C9] overflow-hidden xl:sticky xl:top-4 order-first xl:order-last">
-                        <div className="p-4 border-b border-[#EBEFF3] bg-gray-50 flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                <Target size={16} className="text-[#0081D5]" />
-                                <span className="font-bold text-[#374355]">{t.lesson_targets}</span>
+                    {/* Collapsible Lesson Targets Sidebar */}
+                    {showTargets && (
+                        <div className="hidden lg:block w-full xl:w-80 flex-shrink-0 bg-white rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] border border-slate-200 overflow-hidden xl:sticky xl:top-4 order-first xl:order-last">
+                            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                    <Target size={15} className="text-[#0081D5]" />
+                                    <span className="font-semibold text-sm text-slate-900">{t.lesson_targets}</span>
+                                </div>
+                                <span className="text-[11px] text-slate-500 font-medium tabular-nums">
+                                    {lessonStats.length} {t.classes_count}
+                                </span>
                             </div>
-                            <div className="text-[10px] text-[#8393A7] font-bold uppercase tracking-wider">{t.sched} / {t.target}</div>
-                        </div>
-                        <div className="p-2 space-y-1 max-h-[300px] xl:max-h-[calc(100vh-220px)] overflow-y-auto custom-scrollbar">
-                            {lessonStats.map(stat => {
-                                const isSpotlighted = selectedFilters.length === 1 && selectedFilters[0] === stat.id;
-                                return (
-                                    <button
-                                        key={stat.id}
-                                        type="button"
-                                        onClick={() => setSelectedFilters(prev =>
-                                            prev.length === 1 && prev[0] === stat.id ? [] : [stat.id]
-                                        )}
-                                        className={`w-full text-left p-2 rounded-lg transition-colors group border ${isSpotlighted ? 'bg-[#0081D5]/10 border-[#0081D5]/40' : 'border-transparent hover:bg-[#EBEFF3]'}`}
-                                    >
-                                        <div className="flex justify-between items-center gap-2 mb-0.5">
-                                            <div className="flex items-center gap-1.5 min-w-0">
-                                                <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: stat.colorHex }} />
-                                                <span className="text-sm font-bold text-[#374355] truncate group-hover:text-[#0081D5] transition-colors" title={stat.title}>{stat.title}</span>
+                            <div className="p-2.5 space-y-1.5 max-h-[340px] xl:max-h-[calc(100vh-220px)] overflow-y-auto">
+                                {lessonStats.map(stat => {
+                                    const isSpotlighted = selectedFilters.length === 1 && selectedFilters[0] === stat.id;
+                                    return (
+                                        <button
+                                            key={stat.id}
+                                            type="button"
+                                            onClick={() => setSelectedFilters(prev =>
+                                                prev.length === 1 && prev[0] === stat.id ? [] : [stat.id]
+                                            )}
+                                            className={`w-full text-left p-2.5 rounded-lg transition-all group border ${isSpotlighted ? 'bg-[#0081D5]/5 border-[#0081D5]/40 ring-1 ring-[#0081D5]/20' : 'border-slate-100 hover:border-slate-200 hover:bg-slate-50/70'}`}
+                                        >
+                                            <div className="flex justify-between items-center gap-2 mb-0.5">
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                    <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: stat.colorHex }} />
+                                                    <span className="text-xs font-semibold text-slate-900 truncate group-hover:text-[#0081D5] transition-colors" title={stat.title}>{stat.title}</span>
+                                                </div>
+                                                <span className={`inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap tabular-nums ${stat.met ? 'text-emerald-600' : 'text-amber-700'}`}>
+                                                    {stat.met && <CheckCircle2 size={12} />}
+                                                    {stat.scheduled} / {stat.target}
+                                                </span>
                                             </div>
-                                            <span className={`text-xs font-mono font-bold whitespace-nowrap ${stat.met ? 'text-[#03BD5B]' : 'text-[#D1335B]'}`}>
-                                                {stat.scheduled} <span className="text-[#ADB9C9]">/</span> {stat.target}
-                                            </span>
-                                        </div>
-                                        <div className="flex items-center justify-between text-[10px] text-[#8393A7] mb-1 gap-2 pl-3.5">
-                                            <span className="truncate">{stat.location || t.no_location}</span>
-                                            <span className="whitespace-nowrap">{stat.scheduleLabel}</span>
-                                        </div>
-                                        {(stat.clientName || stat.tags.length > 0) && (
-                                            <div className="flex flex-wrap gap-1 mb-1.5 pl-3.5">
-                                                {stat.clientName && (
-                                                    <span className={`inline-flex items-center gap-0.5 px-1.5 py-0 rounded text-[9px] font-bold ${stat.clientType === 'in_house' ? 'bg-[#0081D5]/10 text-[#0081D5]' : 'bg-[#00897B]/10 text-[#00897B]'}`}>
-                                                        <Building2 size={8} /> {stat.clientName}
-                                                    </span>
-                                                )}
-                                                {stat.tags.slice(0, 3).map(tag => (
-                                                    <span
-                                                        key={tag}
-                                                        className="px-1.5 py-0 rounded bg-[#A939B9]/10 text-[#A939B9] text-[9px] font-bold"
-                                                    >
-                                                        #{tag}
-                                                    </span>
-                                                ))}
-                                                {stat.tags.length > 3 && (
-                                                    <span className="text-[9px] text-[#8393A7] font-bold">
-                                                        +{stat.tags.length - 3}
-                                                    </span>
-                                                )}
+                                            <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1.5 gap-2 pl-3.5">
+                                                <span className="truncate">{stat.location || t.no_location}</span>
+                                                <span className="whitespace-nowrap tabular-nums">{stat.scheduleLabel}</span>
                                             </div>
-                                        )}
-                                        <div className="w-full h-2 bg-[#EBEFF3] rounded-full overflow-hidden border border-[#EBEFF3]">
-                                            <div
-                                                className={`h-full rounded-full transition-all duration-500 ${stat.met ? 'bg-[#03BD5B]' : 'bg-[#D1335B]'}`}
-                                                style={{ width: `${stat.percent}%` }}
-                                            ></div>
-                                        </div>
-                                    </button>
-                                );
-                            })}
-                            {lessonStats.length === 0 && (
-                                <div className="p-6 text-center text-sm text-[#8393A7]">{t.no_classes_filter}</div>
-                            )}
+                                            {(stat.clientName || stat.tags.length > 0) && (
+                                                <div className="flex flex-wrap gap-1 mb-1.5 pl-3.5">
+                                                    {stat.clientName && (
+                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-medium">
+                                                            <Building2 size={8} /> {stat.clientName}
+                                                        </span>
+                                                    )}
+                                                    {stat.tags.slice(0, 3).map(tag => (
+                                                        <span
+                                                            key={tag}
+                                                            className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-medium"
+                                                        >
+                                                            #{tag}
+                                                        </span>
+                                                    ))}
+                                                    {stat.tags.length > 3 && (
+                                                        <span className="text-[9px] text-slate-400 font-medium">
+                                                            +{stat.tags.length - 3}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            )}
+                                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                                <div
+                                                    className={`h-full rounded-full transition-all duration-500 ${stat.met ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                                                    style={{ width: `${stat.percent}%` }}
+                                                ></div>
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                                {lessonStats.length === 0 && (
+                                    <div className="p-6 text-center text-xs text-slate-400">{t.no_classes_filter}</div>
+                                )}
+                            </div>
+                            <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-100 text-[10px] text-center text-slate-400">
+                                {t.updates_auto}
+                            </div>
                         </div>
-                        <div className="p-3 bg-gray-50 border-t border-[#EBEFF3] text-[10px] text-center text-[#8393A7]">
-                            {t.updates_auto}
-                        </div>
-                    </div>
+                    )}
                 </div>
             </div>
 

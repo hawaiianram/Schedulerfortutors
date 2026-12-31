@@ -4,8 +4,10 @@
 
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background-color: #EBEFF3;
-    color: #374355;
+    background-color: #F8FAFC;
+    color: #0F172A;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
 }
 
 .font-brand {
@@ -19,6 +21,11 @@ body {
 .scrollbar-hide {
     -ms-overflow-style: none;
     scrollbar-width: none;
+}
+
+*:focus-visible {
+    outline: 2px solid #0081D5;
+    outline-offset: 1px;
 }
 
 /* Striped background for substitute classes */

@@ -26,7 +26,8 @@ import {
     Users,
     CalendarOff,
     CalendarPlus,
-    Clock
+    Clock,
+    Target
 } from 'lucide-react';
 import { WeeksOfMonthPicker } from './WeeksOfMonthPicker';
 import { RescheduleDatePanel } from './RescheduleDatePanel';
@@ -275,180 +276,253 @@ export const AppointmentModal: React.FC<Props> = ({
                 </div>
             )}
 
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-[#ADB9C9]">
-                {/* Header */}
-                <div className="px-5 pt-4 pb-3 border-b border-[#EBEFF3] flex-shrink-0">
-                    <div className="flex justify-between items-start gap-2">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+                {/* Sticky Header with Underline Tabs */}
+                <div className="px-6 pt-5 pb-0 border-b border-slate-200 flex-shrink-0 bg-white">
+                    <div className="flex justify-between items-start gap-3">
                         <div className="min-w-0">
-                            <h2 className="text-lg font-bold text-[#374355] truncate">
-                                {formData.title ? formData.title : t.create_lesson}
-                            </h2>
-                            <div className="text-xs text-[#53657D] mt-0.5 tabular-nums flex items-center gap-1.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <h2 className="text-lg font-bold text-slate-900 truncate">
+                                    {formData.id
+                                        ? `${lang === 'ja' ? 'クラス編集:' : 'Edit Class:'} ${formData.title || t.new_lesson}`
+                                        : t.create_lesson}
+                                </h2>
+                                {(() => {
+                                    const activeColor = Logic.getApptColor(formData);
+                                    return (
+                                        <span
+                                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                                            style={{
+                                                backgroundColor: `${activeColor.hex}14`,
+                                                borderColor: `${activeColor.hex}35`,
+                                                color: activeColor.hex
+                                            }}
+                                        >
+                                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: activeColor.hex }} />
+                                            {formData.color || t.auto_color}
+                                        </span>
+                                    );
+                                })()}
+                            </div>
+                            <div className="text-xs text-slate-500 mt-1 tabular-nums flex items-center gap-1.5">
                                 <span>{Logic.formatAcademicYearHeader(academicYearStart, lang)}</span>
-                                <span aria-hidden="true">·</span>
-                                <span className={scheduledCount < formData.targetLessons ? 'text-[#d97526] font-bold' : 'text-[#028741] font-bold'}>
-                                    {scheduledCount}/{formData.targetLessons} {t.lessons.toLowerCase()}
+                                <span aria-hidden="true">•</span>
+                                <span className={scheduledCount < formData.targetLessons ? 'text-amber-700 font-semibold' : 'text-emerald-700 font-semibold'}>
+                                    {scheduledCount} / {formData.targetLessons} {t.lessons} {lang === 'ja' ? '予定済' : 'Scheduled'}
                                 </span>
                             </div>
                         </div>
                         <button
                             type="button"
                             onClick={onClose}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-[#EBEFF3] transition-colors"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
                             aria-label={t.cancel_btn}
                         >
                             <X size={18} />
                         </button>
                     </div>
 
-                    {/* Clean 3-tab navigation */}
-                    <div className="grid grid-cols-3 gap-1 p-1 mt-3 bg-[#EBEFF3] rounded-lg">
+                    {/* Underline 3-tab navigation */}
+                    <div className="grid grid-cols-3 gap-2 mt-4">
                         <button
                             type="button"
                             onClick={() => setActiveTab('schedule')}
-                            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-bold rounded-md transition-colors whitespace-nowrap ${
-                                activeTab === 'schedule' ? 'bg-white text-[#0081D5] shadow-sm' : 'text-[#53657D] hover:text-[#374355]'
+                            className={`flex items-center justify-center gap-1.5 pb-2.5 px-2 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                                activeTab === 'schedule' ? 'border-[#0081D5] text-[#0081D5] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'
                             }`}
                         >
-                            <Calendar size={13} />
+                            <Calendar size={14} />
                             <span>{lang === 'ja' ? 'スケジュール' : 'Schedule'}</span>
                         </button>
                         <button
                             type="button"
                             onClick={() => setActiveTab('people')}
-                            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-bold rounded-md transition-colors whitespace-nowrap ${
-                                activeTab === 'people' ? 'bg-white text-[#0081D5] shadow-sm' : 'text-[#53657D] hover:text-[#374355]'
+                            className={`flex items-center justify-center gap-1.5 pb-2.5 px-2 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                                activeTab === 'people' ? 'border-[#0081D5] text-[#0081D5] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'
                             }`}
                         >
-                            <Users size={13} />
+                            <Users size={14} />
                             <span>{lang === 'ja' ? '生徒・タグ' : 'People & Tags'}</span>
-                            {peopleCount > 0 && <span className="text-[10px] opacity-70 tabular-nums">({peopleCount})</span>}
+                            {peopleCount > 0 && <span className="text-[11px] opacity-75 tabular-nums">({peopleCount})</span>}
                         </button>
                         <button
                             type="button"
                             onClick={() => setActiveTab('dates_export')}
-                            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-bold rounded-md transition-colors whitespace-nowrap ${
-                                activeTab === 'dates_export' ? 'bg-white text-[#0081D5] shadow-sm' : 'text-[#53657D] hover:text-[#374355]'
+                            className={`flex items-center justify-center gap-1.5 pb-2.5 px-2 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                                activeTab === 'dates_export' ? 'border-[#0081D5] text-[#0081D5] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'
                             }`}
                         >
-                            <CalendarPlus size={13} />
-                            <span>{lang === 'ja' ? '振替・出力' : 'Dates & Export'}</span>
-                            {(extraCount + excludedCount + dateTimeCount) > 0 && (
-                                <span className="text-[10px] opacity-70 tabular-nums">({extraCount + excludedCount + dateTimeCount})</span>
-                            )}
+                            <CalendarPlus size={14} />
+                            <span>{lang === 'ja' ? '日程・例外・出力' : 'Dates & Exceptions'}</span>
+                            <span className="text-[11px] opacity-75 tabular-nums">({scheduledCount})</span>
                         </button>
                     </div>
                 </div>
 
-                {/* Scrollable Body */}
-                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                {/* Scrollable Middle Body */}
+                <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
                     {activeTab === 'schedule' && (
                         <>
-                            <div className="space-y-2.5">
-                                <input
-                                    type="text"
-                                    value={formData.title}
-                                    onChange={e => setFormData({ ...formData, title: e.target.value })}
-                                    className="w-full border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                    placeholder={t.class_title}
-                                />
-                                <div className="flex gap-2">
+                            {/* Row 1: 2-column — Class Title + Class Color Swatches */}
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                                <div className="md:col-span-7">
+                                    <label className="text-xs font-semibold text-slate-700 block mb-1.5">{t.class_title}</label>
                                     <input
                                         type="text"
-                                        value={formData.location}
-                                        onChange={e => setFormData({ ...formData, location: e.target.value })}
-                                        className="flex-1 min-w-0 border border-[#ADB9C9] rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                        placeholder={t.loc_placeholder}
+                                        value={formData.title}
+                                        onChange={e => setFormData({ ...formData, title: e.target.value })}
+                                        className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 focus:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5]/20 outline-none"
+                                        placeholder={t.class_title}
                                     />
-                                    <a
-                                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(formData.location.trim() || formData.title.trim() || 'Japan')}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        title={t.maps_lookup_title}
-                                        className="px-2.5 border border-[#ADB9C9] rounded-lg bg-[#EBEFF3]/60 hover:bg-[#0081D5]/10 hover:border-[#0081D5] text-[#53657D] hover:text-[#0081D5] flex items-center gap-1 text-xs font-bold whitespace-nowrap transition-colors"
-                                    >
-                                        <MapPin size={13} />
-                                        <span>{t.maps_lookup_btn}</span>
-                                        <ExternalLink size={10} />
-                                    </a>
+                                </div>
+                                <div className="md:col-span-5">
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                                            <Palette size={12} className="text-slate-400" /> {t.class_color}
+                                        </label>
+                                        <button
+                                            type="button"
+                                            onClick={() => setFormData({ ...formData, color: undefined })}
+                                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded transition-colors ${!formData.color ? 'bg-slate-800 text-white' : 'text-slate-500 hover:bg-slate-100'}`}
+                                        >
+                                            {t.auto_color}
+                                        </button>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                        {CONSTANTS.COLORS.map(c => {
+                                            const selected = formData.color === c.name;
+                                            return (
+                                                <button
+                                                    key={c.name}
+                                                    type="button"
+                                                    onClick={() => setFormData({ ...formData, color: c.name })}
+                                                    title={c.name}
+                                                    aria-label={c.name}
+                                                    className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform ${selected ? 'ring-2 ring-offset-2 ring-slate-700 scale-105' : 'hover:scale-105 opacity-90 hover:opacity-100'}`}
+                                                    style={{ backgroundColor: c.hex }}
+                                                >
+                                                    {selected && <Check size={13} className="text-white" strokeWidth={3} />}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
                             </div>
 
-                            {clients.length > 0 && (
-                                <div>
-                                    <label className="text-xs font-bold text-[#8393A7] flex items-center gap-1 mb-1">
-                                        <Building2 size={12} /> {t.client_label}
+                            {/* Row 2: 2-column — Location / Address (inline Google Maps link) + Client */}
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                                <div className={clients.length > 0 ? 'md:col-span-7' : 'md:col-span-12'}>
+                                    <label className="text-xs font-semibold text-slate-700 block mb-1.5">
+                                        {lang === 'ja' ? '場所 / 住所' : 'Location / Address'}
                                     </label>
-                                    <select
-                                        value={formData.clientId || ''}
-                                        onChange={(e) => {
-                                            const nextId = e.target.value || undefined;
-                                            const matched = nextId ? clients.find(c => c.id === nextId) : undefined;
-                                            setFormData(prev => ({
-                                                ...prev,
-                                                clientId: nextId,
-                                                programId: prev.clientId === nextId ? prev.programId : undefined,
-                                                location: prev.location || matched?.defaultLocation || '',
-                                                color: prev.color || matched?.defaultColor || undefined,
-                                                observeSummerVacation: matched?.observeSummerVacation ? true : prev.observeSummerVacation
-                                            }));
-                                        }}
-                                        className="w-full border border-[#ADB9C9] rounded-lg p-2 text-sm bg-white text-[#374355]"
-                                    >
-                                        <option value="">{t.client_unassigned_label}</option>
-                                        {clients.map(c => (
-                                            <option key={c.id} value={c.id}>
-                                                {c.name} ({c.type === 'in_house' ? t.client_type_in_house : t.client_type_dispatch})
-                                            </option>
-                                        ))}
-                                    </select>
+                                    <div className="relative flex items-center">
+                                        <input
+                                            type="text"
+                                            value={formData.location}
+                                            onChange={e => setFormData({ ...formData, location: e.target.value })}
+                                            className="w-full border border-slate-200 rounded-lg pl-3 pr-32 py-2 text-sm text-slate-900 focus:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5]/20 outline-none"
+                                            placeholder={t.loc_placeholder}
+                                        />
+                                        <a
+                                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(formData.location.trim() || formData.title.trim() || 'Japan')}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title={t.maps_lookup_title}
+                                            className="absolute right-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#0081D5] hover:underline whitespace-nowrap"
+                                        >
+                                            <MapPin size={12} />
+                                            <span>{lang === 'ja' ? 'Google マップ' : 'Google Maps'}</span>
+                                        </a>
+                                    </div>
                                 </div>
-                            )}
 
-                            {/* Multi-day Selector */}
-                            <div>
-                                <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.days_week}</label>
-                                <div className="flex gap-1 justify-between">
-                                    {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map((day, idx) => {
-                                        const isSelected = (formData.daysOfWeek || []).includes(idx);
-                                        return (
-                                            <button
-                                                type="button"
-                                                key={idx}
-                                                onClick={() => toggleDay(idx)}
-                                                className={`flex-1 text-xs py-2 rounded-lg border transition-colors ${isSelected ? 'bg-[#0081D5] text-white border-[#0081D5] font-bold shadow-sm' : 'bg-white text-[#53657D] border-[#ADB9C9] hover:bg-[#EBEFF3]'}`}
-                                            >
-                                                {day}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
+                                {clients.length > 0 && (
+                                    <div className="md:col-span-5">
+                                        <label className="text-xs font-semibold text-slate-700 flex items-center gap-1 mb-1.5">
+                                            <Building2 size={12} className="text-slate-400" /> {t.client_label}
+                                        </label>
+                                        <select
+                                            value={formData.clientId || ''}
+                                            onChange={(e) => {
+                                                const nextId = e.target.value || undefined;
+                                                const matched = nextId ? clients.find(c => c.id === nextId) : undefined;
+                                                setFormData(prev => ({
+                                                    ...prev,
+                                                    clientId: nextId,
+                                                    programId: prev.clientId === nextId ? prev.programId : undefined,
+                                                    location: prev.location || matched?.defaultLocation || '',
+                                                    color: prev.color || matched?.defaultColor || undefined,
+                                                    observeSummerVacation: matched?.observeSummerVacation ? true : prev.observeSummerVacation
+                                                }));
+                                            }}
+                                            className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white text-slate-800 focus:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5]/20 outline-none cursor-pointer"
+                                        >
+                                            <option value="">{t.client_unassigned_label}</option>
+                                            {clients.map(c => (
+                                                <option key={c.id} value={c.id}>
+                                                    {c.name} ({c.type === 'in_house' ? t.client_type_in_house : t.client_type_dispatch})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
                             </div>
 
-                            {/* Time & Duration */}
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="border-t border-slate-100 pt-4 space-y-4">
+                                {/* Day of Week Pills */}
                                 <div>
-                                    <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.start_time}</label>
-                                    <input
-                                        type="time"
-                                        value={`${String(formData.startHour).padStart(2, '0')}:${String(formData.startMinute).padStart(2, '0')}`}
-                                        onChange={e => {
-                                            const [h, m] = e.target.value.split(':').map(Number);
-                                            if (!isNaN(h) && !isNaN(m)) setFormData({ ...formData, startHour: h, startMinute: m });
-                                        }}
-                                        className="w-full border border-[#ADB9C9] rounded-lg p-2 text-sm tabular-nums"
-                                    />
+                                    <label className="text-xs font-semibold text-slate-700 block mb-1.5">{t.days_week}</label>
+                                    <div className="flex gap-1.5">
+                                        {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map((day, idx) => {
+                                            const isSelected = (formData.daysOfWeek || []).includes(idx);
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    key={idx}
+                                                    onClick={() => toggleDay(idx)}
+                                                    className={`flex-1 sm:flex-initial sm:min-w-[54px] text-xs py-2 px-2.5 rounded-lg border transition-colors ${isSelected ? 'bg-[#0081D5] text-white border-[#0081D5] font-semibold shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:border-slate-300'}`}
+                                                >
+                                                    {day}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.duration}</label>
-                                    <input
-                                        type="number"
-                                        step="5"
-                                        min="5"
-                                        value={formData.durationMinutes}
-                                        onChange={e => setFormData({ ...formData, durationMinutes: Math.max(5, parseInt(e.target.value, 10) || 45) })}
-                                        className="w-full border border-[#ADB9C9] rounded-lg p-2 text-sm tabular-nums"
-                                    />
+
+                                {/* Start Time & Duration */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="text-xs font-semibold text-slate-700 block mb-1.5">{t.start_time}</label>
+                                        <input
+                                            type="time"
+                                            value={`${String(formData.startHour).padStart(2, '0')}:${String(formData.startMinute).padStart(2, '0')}`}
+                                            onChange={e => {
+                                                const [h, m] = e.target.value.split(':').map(Number);
+                                                if (!isNaN(h) && !isNaN(m)) setFormData({ ...formData, startHour: h, startMinute: m });
+                                            }}
+                                            className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5]/20 outline-none"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-xs font-semibold text-slate-700 block mb-1.5">{t.duration}</label>
+                                        <div className="relative flex items-center">
+                                            <input
+                                                type="number"
+                                                step="5"
+                                                min="5"
+                                                value={formData.durationMinutes}
+                                                onChange={e => setFormData({ ...formData, durationMinutes: Math.max(5, parseInt(e.target.value, 10) || 45) })}
+                                                className="w-full border border-slate-200 rounded-lg pl-3 pr-20 py-2 text-sm text-slate-900 tabular-nums focus:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5]/20 outline-none"
+                                            />
+                                            <span className="absolute right-3 text-xs text-slate-400 pointer-events-none tabular-nums">
+                                                {formData.durationMinutes === 60
+                                                    ? (lang === 'ja' ? '1時間' : '1 hour')
+                                                    : formData.durationMinutes > 60 && formData.durationMinutes % 60 === 0
+                                                        ? `${formData.durationMinutes / 60}${lang === 'ja' ? '時間' : ' hrs'}`
+                                                        : `${formData.durationMinutes}${lang === 'ja' ? '分' : ' mins'}`}
+                                            </span>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
@@ -598,10 +672,26 @@ export const AppointmentModal: React.FC<Props> = ({
                                 )}
                             </div>
 
-                            <div className="flex items-center gap-2 bg-[#FF9947]/10 p-3 rounded-lg cursor-pointer border border-[#FF9947]/20" onClick={() => setFormData({ ...formData, observeSummerVacation: !formData.observeSummerVacation })}>
-                                <input type="checkbox" checked={formData.observeSummerVacation} readOnly />
-                                <span className="text-sm flex-1 text-[#374355]">{t.skip_summer}</span>
-                                <Palmtree className="text-[#FF9947]" size={16} />
+                            {/* Summer Vacation Toggle Switch */}
+                            <div className="flex items-center gap-3 py-1">
+                                <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={formData.observeSummerVacation}
+                                    onClick={() => setFormData({ ...formData, observeSummerVacation: !formData.observeSummerVacation })}
+                                    className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${formData.observeSummerVacation ? 'bg-[#0081D5]' : 'bg-slate-200'}`}
+                                >
+                                    <span
+                                        className="inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform"
+                                        style={{ transform: formData.observeSummerVacation ? 'translateX(18px)' : 'translateX(2px)' }}
+                                    />
+                                </button>
+                                <div className="cursor-pointer select-none" onClick={() => setFormData({ ...formData, observeSummerVacation: !formData.observeSummerVacation })}>
+                                    <div className="text-xs font-semibold text-slate-800">{t.skip_summer}</div>
+                                    <div className="text-[11px] text-slate-500">
+                                        {lang === 'ja' ? '7月20日〜8月31日 • 夏休み期間を自動で除外' : 'Jul 20 – Aug 31 • Automatically excludes vacation weeks'}
+                                    </div>
+                                </div>
                             </div>
 
                             {(() => {
@@ -610,7 +700,7 @@ export const AppointmentModal: React.FC<Props> = ({
                                 if (quotas.length === 0) return null;
                                 return (
                                     <div>
-                                        <label className="text-xs font-bold text-[#8393A7] block mb-1">{t.program_quota_label}</label>
+                                        <label className="text-xs font-semibold text-slate-700 block mb-1">{t.program_quota_label}</label>
                                         <select
                                             value={formData.programId && quotas.some(q => q.id === formData.programId) ? formData.programId : ''}
                                             onChange={(e) => {
@@ -622,7 +712,7 @@ export const AppointmentModal: React.FC<Props> = ({
                                                     targetLessons: matched ? matched.annualLessons : prev.targetLessons
                                                 }));
                                             }}
-                                            className="w-full border border-[#ADB9C9] rounded-lg p-2 text-sm bg-white text-[#374355]"
+                                            className="w-full border border-slate-200 rounded-lg p-2 text-sm bg-white text-slate-800 focus:border-[#0081D5] outline-none"
                                         >
                                             <option value="">{t.program_quota_custom}</option>
                                             {quotas.map(q => (
@@ -635,31 +725,56 @@ export const AppointmentModal: React.FC<Props> = ({
                                 );
                             })()}
 
-                            <div className="flex items-center gap-2 bg-[#0081D5]/10 p-3 rounded-lg border border-[#0081D5]/20">
-                                <div className="flex-1 text-center">
-                                    <label className="text-xs text-[#0081D5]">{t.sched}</label>
-                                    <div className="font-bold text-lg text-[#374355] tabular-nums">{scheduledCount}</div>
-                                </div>
-                                <div className="text-[#8393A7]">/</div>
-                                <div className="flex-1 text-center">
-                                    <label className="text-xs text-[#0081D5]">{t.target}</label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        value={formData.targetLessons}
-                                        onChange={e => setFormData({ ...formData, targetLessons: Math.max(0, parseInt(e.target.value, 10) || 0), programId: undefined })}
-                                        className="w-16 text-center border border-[#ADB9C9] rounded font-bold block mx-auto tabular-nums"
-                                    />
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setFormData({ ...formData, targetLessons: scheduledCount, programId: undefined })}
-                                    className="text-[#0081D5] p-1.5 hover:bg-[#0081D5]/10 rounded-lg"
-                                    title="Match target to scheduled count"
-                                >
-                                    <Calculator size={16} />
-                                </button>
-                            </div>
+                            {/* Target Progress Banner with Auto-Schedule Dates */}
+                            {(() => {
+                                const pct = formData.targetLessons > 0 ? Math.min(100, Math.round((scheduledCount / formData.targetLessons) * 100)) : 100;
+                                return (
+                                    <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0081D5]/[0.06] border border-[#0081D5]/20 rounded-xl px-4 py-3.5">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <div className="w-9 h-9 rounded-full bg-white text-[#0081D5] border border-[#0081D5]/20 flex items-center justify-center flex-shrink-0">
+                                                <Target size={18} />
+                                            </div>
+                                            <div className="min-w-0">
+                                                <div className="text-xs font-semibold text-slate-900">
+                                                    {lang === 'ja' ? '目標進捗' : 'Target Progress'}
+                                                </div>
+                                                <div className="text-xs text-slate-600 flex items-center gap-1.5 flex-wrap tabular-nums">
+                                                    <span className="font-semibold text-slate-900">{scheduledCount}</span>
+                                                    <span>{lang === 'ja' ? '/' : 'of'}</span>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        value={formData.targetLessons}
+                                                        onChange={e => setFormData({ ...formData, targetLessons: Math.max(0, parseInt(e.target.value, 10) || 0), programId: undefined })}
+                                                        aria-label={t.target}
+                                                        className="w-12 text-center bg-white border border-slate-200 rounded px-1 py-0.5 text-xs font-semibold text-slate-900 tabular-nums focus:border-[#0081D5] outline-none"
+                                                    />
+                                                    <span>{lang === 'ja' ? `回予定 (${pct}%)` : `lessons scheduled (${pct}% complete)`}</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setFormData({ ...formData, targetLessons: scheduledCount, programId: undefined })}
+                                                        className="text-[#0081D5] p-0.5 hover:bg-[#0081D5]/10 rounded"
+                                                        title="Match target to scheduled count"
+                                                    >
+                                                        <Calculator size={13} />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {onOpenWizard && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onOpenWizard(formData)}
+                                                className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 hover:border-slate-300 text-xs font-semibold flex items-center gap-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors whitespace-nowrap"
+                                            >
+                                                <Wand2 size={13} className="text-[#0081D5]" />
+                                                <span>{t.wizard_auto_schedule_btn}</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })()}
 
                             {(() => {
                                 if (scheduledCount >= formData.targetLessons) return null;
@@ -672,8 +787,8 @@ export const AppointmentModal: React.FC<Props> = ({
                                 const freeCount = info.candidates.filter(c => c.conflicts.length === 0).length;
                                 if (freeCount === 0) return null;
                                 return (
-                                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FF9947]/10 border border-[#FF9947]/30 text-xs">
-                                        <span className="text-[#92400E] font-medium">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs">
+                                        <span className="text-amber-800 font-medium">
                                             <strong>{info.shortfall}</strong> {t.fifth_fill_short_msg} <strong>{freeCount}</strong> {t.fifth_fill_open_msg}
                                         </span>
                                         <button
@@ -687,55 +802,13 @@ export const AppointmentModal: React.FC<Props> = ({
                                                 );
                                                 if (res.addedDates.length > 0) setFormData(res.updated);
                                             }}
-                                            className="px-2.5 py-1 rounded bg-[#FF9947] hover:bg-[#e88435] text-white font-bold text-[11px] whitespace-nowrap"
+                                            className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-600 text-white font-semibold text-[11px] whitespace-nowrap"
                                         >
                                             {t.fifth_fill_btn} (+{Math.min(info.shortfall, freeCount)})
                                         </button>
                                     </div>
                                 );
                             })()}
-
-                            {onOpenWizard && (
-                                <button
-                                    type="button"
-                                    onClick={() => onOpenWizard(formData)}
-                                    className="w-full py-2 px-3 rounded-lg bg-[#0081D5]/10 hover:bg-[#0081D5]/20 text-[#0081D5] text-xs font-bold flex items-center justify-center gap-1.5 border border-[#0081D5]/25 transition-colors"
-                                >
-                                    <Wand2 size={14} /> {t.wizard_auto_schedule_btn}
-                                </button>
-                            )}
-
-                            {/* Class Color */}
-                            <div className="space-y-1.5">
-                                <label className="text-xs font-bold text-[#8393A7] flex items-center gap-1">
-                                    <Palette size={12} /> {t.class_color}
-                                </label>
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setFormData({ ...formData, color: undefined })}
-                                        className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${!formData.color ? 'bg-[#374355] text-white border-[#374355]' : 'bg-white text-[#53657D] border-[#ADB9C9] hover:bg-[#EBEFF3]'}`}
-                                    >
-                                        {t.auto_color}
-                                    </button>
-                                    {CONSTANTS.COLORS.map(c => {
-                                        const selected = formData.color === c.name;
-                                        return (
-                                            <button
-                                                key={c.name}
-                                                type="button"
-                                                onClick={() => setFormData({ ...formData, color: c.name })}
-                                                title={c.name}
-                                                aria-label={c.name}
-                                                className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform ${selected ? 'ring-2 ring-offset-2 ring-[#374355] scale-110' : 'hover:scale-105 opacity-85 hover:opacity-100'}`}
-                                                style={{ backgroundColor: c.hex }}
-                                            >
-                                                {selected && <Check size={14} className="text-white" strokeWidth={3} />}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
                         </>
                     )}
 
@@ -986,29 +1059,31 @@ export const AppointmentModal: React.FC<Props> = ({
                     )}
                 </div>
 
-                {/* Pinned Footer */}
-                <div className="px-5 py-3.5 border-t border-[#EBEFF3] bg-[#F8FAFC] flex justify-between items-center flex-shrink-0">
-                    <button
-                        type="button"
-                        onClick={() => onDelete(formData.id)}
-                        className="text-[#D1335B] hover:bg-[#D1335B]/10 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
-                    >
-                        <Trash2 size={15} /> {t.delete}
-                    </button>
-                    <div className="flex gap-2">
+                {/* Sticky Footer */}
+                <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50/70 flex justify-between items-center flex-shrink-0">
+                    {formData.id ? (
+                        <button
+                            type="button"
+                            onClick={() => onDelete(formData.id)}
+                            className="text-rose-600 bg-white border border-rose-200 hover:bg-rose-50 hover:border-rose-300 px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                        >
+                            <Trash2 size={14} /> {lang === 'ja' ? 'クラスを削除' : 'Delete Class'}
+                        </button>
+                    ) : <div />}
+                    <div className="flex items-center gap-2.5">
                         <button
                             type="button"
                             onClick={onClose}
-                            className="px-4 py-2 text-xs sm:text-sm font-medium text-[#53657D] hover:bg-[#EBEFF3] rounded-lg transition-colors"
+                            className="px-4 py-2 text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
                         >
                             {t.cancel_btn}
                         </button>
                         <button
                             type="button"
                             onClick={() => onSave(formData)}
-                            className="px-5 py-2 text-xs sm:text-sm font-bold bg-[#0081D5] text-white rounded-lg hover:bg-[#0071bb] shadow-sm transition-colors"
+                            className="px-5 py-2 text-xs font-semibold bg-[#0081D5] text-white rounded-lg hover:bg-[#0070ba] shadow-sm transition-colors"
                         >
-                            {t.save}
+                            {lang === 'ja' ? '変更を保存' : 'Save Changes'}
                         </button>
                     </div>
                 </div>

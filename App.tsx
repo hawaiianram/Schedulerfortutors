@@ -45,7 +45,9 @@ import {
     Lock,
     ChevronDown,
     MoreHorizontal,
-    RefreshCw
+    RefreshCw,
+    Plus,
+    SlidersHorizontal
 } from 'lucide-react';
 import { initialData } from './data';
 
@@ -170,12 +172,13 @@ const loadInitialStore = (): SchedulerStore => {
 };
 
 const Header = ({
-    hasConflict,
+    conflictCount,
     currentView,
     setCurrentView,
     activeYear,
     availableYears,
     onSelectYear,
+    onNewClass,
     onOpenRollover,
     onBackup,
     onRestore,
@@ -193,12 +196,13 @@ const Header = ({
     lang,
     setLang
 }: {
-    hasConflict: boolean;
+    conflictCount: number;
     currentView: ViewState;
     setCurrentView: (v: ViewState) => void;
     activeYear: number;
     availableYears: number[];
     onSelectYear: (y: number) => void;
+    onNewClass: () => void;
     onOpenRollover: () => void;
     onBackup: () => void;
     onRestore: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -259,17 +263,17 @@ const Header = ({
                         : 'bg-[#0081D5]';
 
     return (
-        <header className="bg-white border-b border-[#ADB9C9] px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-4 shadow-sm z-30 relative no-print">
+        <header className="bg-white border-b border-slate-200 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-4 z-30 relative no-print">
             {/* Zone 1: Brand & Academic Year */}
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                <div className="bg-[#0081D5] p-1.5 rounded-lg text-white flex-shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-[#0081D5]/10 text-[#0081D5] flex items-center justify-center flex-shrink-0">
                     <Calendar size={17} />
                 </div>
                 <div className="min-w-0">
-                    <h1 className="text-sm sm:text-base lg:text-lg font-brand font-medium text-[#0081D5] leading-tight truncate whitespace-nowrap">
+                    <h1 className="text-sm sm:text-base font-brand font-semibold text-slate-900 leading-tight truncate whitespace-nowrap">
                         Yearly Scheduler for Tutors
                     </h1>
-                    <p className="hidden xl:block text-[11px] text-[#53657D] leading-tight truncate">
+                    <p className="hidden xl:block text-[11px] text-slate-500 leading-tight truncate">
                         {Logic.formatAcademicYearHeader(activeYear, lang)}
                     </p>
                 </div>
@@ -277,7 +281,7 @@ const Header = ({
                     value={activeYear}
                     onChange={(e) => onSelectYear(Number(e.target.value))}
                     aria-label={t.acad_year}
-                    className="ml-1 bg-[#EBEFF3] border border-[#ADB9C9] rounded-lg px-2 py-1 text-xs font-bold text-[#374355] hover:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5] outline-none cursor-pointer tabular-nums flex-shrink-0"
+                    className="ml-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 focus:ring-2 focus:ring-[#0081D5]/30 focus:border-[#0081D5] outline-none cursor-pointer tabular-nums flex-shrink-0"
                 >
                     {availableYears.map(y => (
                         <option key={y} value={y}>
@@ -288,41 +292,42 @@ const Header = ({
             </div>
 
             {/* Zone 2: Unified View Switcher */}
-            <nav className="bg-[#EBEFF3] p-0.5 rounded-lg flex items-center order-3 sm:order-2 w-full sm:w-auto justify-center" aria-label="Primary views">
+            <nav className="bg-slate-100 p-0.5 rounded-lg border border-slate-200/80 flex items-center order-3 sm:order-2 w-full sm:w-auto justify-center" aria-label="Primary views">
                 <button
                     type="button"
                     onClick={() => setCurrentView('Planner')}
-                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 ${currentView === 'Planner' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all whitespace-nowrap shrink-0 ${currentView === 'Planner' ? 'bg-white shadow-sm text-slate-900 font-semibold' : 'text-slate-600 hover:text-slate-900'}`}
                 >
-                    <LayoutGrid size={14} /> {t.weekly}
+                    <LayoutGrid size={14} className={currentView === 'Planner' ? 'text-[#0081D5]' : 'text-slate-400'} /> {t.weekly}
                 </button>
                 <button
                     type="button"
                     onClick={() => setCurrentView('Calendar')}
-                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 ${currentView === 'Calendar' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all whitespace-nowrap shrink-0 ${currentView === 'Calendar' ? 'bg-white shadow-sm text-slate-900 font-semibold' : 'text-slate-600 hover:text-slate-900'}`}
                 >
-                    <Calendar size={14} /> {t.yearly}
+                    <Calendar size={14} className={currentView === 'Calendar' ? 'text-[#0081D5]' : 'text-slate-400'} /> {t.yearly}
                 </button>
                 <button
                     type="button"
                     onClick={() => setCurrentView('Reports')}
-                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 ${currentView === 'Reports' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                    className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all whitespace-nowrap shrink-0 ${currentView === 'Reports' ? 'bg-white shadow-sm text-slate-900 font-semibold' : 'text-slate-600 hover:text-slate-900'}`}
                 >
-                    <FileSpreadsheet size={14} /> {t.reports}
+                    <FileSpreadsheet size={14} className={currentView === 'Reports' ? 'text-[#0081D5]' : 'text-slate-400'} /> {t.reports}
                 </button>
             </nav>
 
-            {/* Zone 3: Conflicts, Sync menu & Tools menu */}
+            {/* Zone 3: Conflicts, Sync, Primary + New Class & Menu */}
             <div ref={menuAreaRef} className="flex items-center gap-1.5 sm:gap-2 order-2 sm:order-3 relative flex-shrink-0">
-                {hasConflict && (
+                {conflictCount > 0 && (
                     <button
                         type="button"
                         onClick={onJumpToConflict}
                         title={t.conflicts_found_hint}
-                        className="flex items-center gap-1 bg-[#D1335B]/10 hover:bg-[#D1335B]/20 text-[#D1335B] border border-[#D1335B]/30 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                        className="flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums"
                     >
                         <AlertTriangle size={13} />
-                        <span className="hidden md:inline">{t.conflicts}</span>
+                        <span className="hidden md:inline">{conflictCount} {t.conflicts}</span>
+                        <span className="md:hidden">{conflictCount}</span>
                     </button>
                 )}
 
@@ -331,29 +336,31 @@ const Header = ({
                     <button
                         type="button"
                         onClick={() => setOpenMenu(m => m === 'sync' ? null : 'sync')}
-                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap shrink-0 ${
+                        title={syncStatusLabel}
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
                             syncStatus === 'conflict' || syncStatus === 'error'
-                                ? 'border-[#D1335B]/45 bg-[#D1335B]/10 text-[#D1335B]'
+                                ? 'border-rose-200 bg-rose-50 text-rose-700'
                                 : !hasGoogleToken
-                                    ? 'border-[#FF9947]/50 bg-[#FF9947]/10 text-[#92400E]'
-                                    : 'border-[#ADB9C9] bg-white hover:bg-[#EBEFF3]/60 text-[#374355]'
+                                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                    : isSheetLinked && syncStatus === 'synced'
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                     >
                         <span className={`w-2 h-2 rounded-full flex-shrink-0 ${syncDotColor}`} />
-                        <span>{lang === 'ja' ? '同期' : 'Sync'}</span>
-                        <span className="hidden lg:inline font-medium opacity-75">· {syncStatusLabel}</span>
-                        <ChevronDown size={13} className="opacity-70" />
+                        <span className="hidden lg:inline">{syncStatusLabel}</span>
+                        <span className="lg:hidden">{lang === 'ja' ? '同期' : 'Sync'}</span>
                     </button>
 
                     {openMenu === 'sync' && (
-                        <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-[#ADB9C9] py-1.5 z-50 text-xs">
-                            <div className="px-3.5 py-2 border-b border-[#EBEFF3]">
-                                <div className="font-bold text-[#374355]">
+                        <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-50 text-xs">
+                            <div className="px-3.5 py-2 border-b border-slate-100">
+                                <div className="font-semibold text-slate-900">
                                     {hasGoogleToken
                                         ? (googleEmail || (lang === 'ja' ? 'Google 接続済み' : 'Google connected'))
                                         : (lang === 'ja' ? 'Google 同期はオフラインです' : 'Google sync paused')}
                                 </div>
-                                <div className="text-[11px] text-[#53657D] mt-0.5">{syncStatusLabel}</div>
+                                <div className="text-[11px] text-slate-500 mt-0.5">{syncStatusLabel}</div>
                             </div>
 
                             {!hasGoogleToken && (
@@ -398,6 +405,16 @@ const Header = ({
                     )}
                 </div>
 
+                {/* Primary Action: + New Class */}
+                <button
+                    type="button"
+                    onClick={onNewClass}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0081D5] hover:bg-[#0070ba] text-white shadow-sm transition-colors whitespace-nowrap shrink-0"
+                >
+                    <Plus size={14} strokeWidth={2.5} />
+                    <span className="hidden sm:inline">{t.add_class}</span>
+                </button>
+
                 {/* Tools / More menu */}
                 <div className="relative">
                     <button
@@ -405,14 +422,14 @@ const Header = ({
                         onClick={() => setOpenMenu(m => m === 'tools' ? null : 'tools')}
                         title={lang === 'ja' ? 'ツール・設定' : 'Tools & settings'}
                         aria-label={lang === 'ja' ? 'ツール・設定' : 'Tools & settings'}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#ADB9C9] bg-white hover:bg-[#EBEFF3]/60 text-[#374355] transition-colors whitespace-nowrap shrink-0"
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors whitespace-nowrap shrink-0"
                     >
                         <MoreHorizontal size={15} />
-                        <span className="hidden md:inline">{lang === 'ja' ? 'メニュー' : 'Menu'}</span>
+                        <span className="hidden md:inline">{lang === 'ja' ? 'メニュー' : 'More'}</span>
                     </button>
 
                     {openMenu === 'tools' && (
-                        <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-[#ADB9C9] py-1.5 z-50 text-xs">
+                        <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-50 text-xs">
                             <button
                                 type="button"
                                 onClick={() => { setOpenMenu(null); onOpenRollover(); }}
@@ -509,7 +526,28 @@ export default function App() {
     const [weeklySearch, setWeeklySearch] = useState('');
     const [weeklyLocationFilter, setWeeklyLocationFilter] = useState<string>('all');
     const [weeklyTagFilter, setWeeklyTagFilter] = useState<string>('all');
+    const [showSunday, setShowSunday] = useState(false);
+    const [isWeeklyFiltersOpen, setIsWeeklyFiltersOpen] = useState(false);
+    const weeklyFiltersRef = useRef<HTMLDivElement>(null);
     const [clearHolidays, setClearHolidays] = useState(false);
+
+    useEffect(() => {
+        if (!isWeeklyFiltersOpen) return;
+        const onDown = (e: MouseEvent) => {
+            if (!weeklyFiltersRef.current?.contains(e.target as Node)) {
+                setIsWeeklyFiltersOpen(false);
+            }
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setIsWeeklyFiltersOpen(false);
+        };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, [isWeeklyFiltersOpen]);
     const [lang, setLang] = useState<Language>(() => {
         const saved = safeStorageGet(LANG_KEY);
         return saved === 'ja' ? 'ja' : 'en';
@@ -1330,14 +1368,18 @@ export default function App() {
         return filteredByDay.map((dayAppts, dayIdx) => getDayConflictSet(dayAppts, dayIdx));
     }, [filteredByDay]);
 
-    const hasConflict = useMemo(() => {
+    const conflictCount = useMemo(() => {
         const byDay: Appointment[][] = Array.from({ length: 7 }, () => []);
         appointments.forEach(a => {
             (a.daysOfWeek || []).forEach(d => {
                 if (d >= 0 && d < 7) byDay[d].push(a);
             });
         });
-        return byDay.some((dayAppts, dayIdx) => getDayConflictSet(dayAppts, dayIdx).size > 0);
+        const uniqueIds = new Set<string>();
+        byDay.forEach((dayAppts, dayIdx) => {
+            getDayConflictSet(dayAppts, dayIdx).forEach(id => uniqueIds.add(id));
+        });
+        return uniqueIds.size;
     }, [appointments]);
 
     const handleJumpToFirstConflict = () => {
@@ -1685,14 +1727,15 @@ export default function App() {
     const previousYear = availableYears.filter(y => y < activeYear).slice(-1)[0] ?? activeYear - 1;
 
     return (
-        <div className="flex flex-col h-screen overflow-hidden">
+        <div className="flex flex-col h-screen overflow-hidden bg-slate-50">
             <Header
-                hasConflict={hasConflict}
+                conflictCount={conflictCount}
                 currentView={currentView}
                 setCurrentView={setCurrentView}
                 activeYear={activeYear}
                 availableYears={availableYears}
                 onSelectYear={(y) => setStore(prev => ({ ...prev, activeYear: y }))}
+                onNewClass={() => handleSlotClick(1, 10, 0)}
                 onOpenRollover={() => setIsRolloverModalOpen(true)}
                 onBackup={handleBackup}
                 onRestore={handleRestore}
@@ -1718,145 +1761,232 @@ export default function App() {
                 </div>
             )}
 
-            {currentView === 'Planner' && (
-                <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-                    {/* Planner Mode & Filter Toolbar */}
-                    <div className="bg-white border-b border-[#ADB9C9] px-2.5 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 flex-shrink-0 no-print">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                            <div className="flex items-center bg-[#EBEFF3] p-0.5 rounded-lg border border-[#ADB9C9]/60">
+            {currentView === 'Planner' && (() => {
+                const activeWeeklyFilterCount =
+                    (weeklyLocationFilter !== 'all' ? 1 : 0) +
+                    (weeklyTagFilter !== 'all' ? 1 : 0) +
+                    (showSunday ? 1 : 0);
+                const visibleDayIndices = CONSTANTS.DAYS
+                    .map((_, idx) => idx)
+                    .filter(idx => idx !== 0 || showSunday || filteredByDay[0].length > 0);
+
+                return (
+                <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-white">
+                    {/* Streamlined Single-Row Weekly Toolbar */}
+                    <div className="bg-white border-b border-slate-200 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 flex-shrink-0 no-print">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
                                 <button
+                                    type="button"
                                     onClick={() => setPlannerMode('template')}
-                                    className={`flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors ${plannerMode === 'template' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                    className={`flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-all whitespace-nowrap shrink-0 ${plannerMode === 'template' ? 'bg-white shadow-sm text-slate-900 font-semibold' : 'text-slate-600 hover:text-slate-900'}`}
                                 >
-                                    <LayoutGrid size={13} /> {t.template_view}
+                                    <LayoutGrid size={13} className={plannerMode === 'template' ? 'text-[#0081D5]' : 'text-slate-400'} /> {t.template_view}
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={() => setPlannerMode('weekByWeek')}
-                                    className={`flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors ${plannerMode === 'weekByWeek' ? 'bg-white shadow-sm text-[#0081D5]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                    className={`flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-all whitespace-nowrap shrink-0 ${plannerMode === 'weekByWeek' ? 'bg-white shadow-sm text-slate-900 font-semibold' : 'text-slate-600 hover:text-slate-900'}`}
                                 >
-                                    <CalendarRange size={13} /> {t.week_by_week}
+                                    <CalendarRange size={13} className={plannerMode === 'weekByWeek' ? 'text-[#0081D5]' : 'text-slate-400'} /> {t.week_by_week}
                                 </button>
                             </div>
 
                             {plannerMode === 'template' && (
-                                <div className="flex items-center bg-[#EBEFF3] p-0.5 rounded-lg border border-[#ADB9C9]/60">
+                                <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
                                     <button
+                                        type="button"
                                         onClick={() => setWeekPattern('all')}
-                                        className={`px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors whitespace-nowrap ${weekPattern === 'all' ? 'bg-white shadow-sm text-[#374355]' : 'text-[#53657D] hover:text-[#374355]'}`}
+                                        className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all whitespace-nowrap shrink-0 ${weekPattern === 'all' ? 'bg-white shadow-sm text-slate-900 font-semibold' : 'text-slate-600 hover:text-slate-900'}`}
                                     >
                                         {t.week_pattern_all}
                                     </button>
                                     <button
+                                        type="button"
                                         onClick={() => setWeekPattern('weekA')}
                                         title={t.week_pattern_a}
-                                        className={`px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors whitespace-nowrap ${weekPattern === 'weekA' ? 'bg-indigo-600 shadow-sm text-white' : 'text-indigo-700 hover:bg-indigo-100/70'}`}
+                                        className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all whitespace-nowrap shrink-0 ${weekPattern === 'weekA' ? 'bg-white shadow-sm text-indigo-700 font-semibold' : 'text-slate-600 hover:text-indigo-700'}`}
                                     >
                                         <span className="hidden md:inline">{t.week_pattern_a}</span>
                                         <span className="md:hidden">A (1·3)</span>
                                     </button>
                                     <button
+                                        type="button"
                                         onClick={() => setWeekPattern('weekB')}
                                         title={t.week_pattern_b}
-                                        className={`px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition-colors whitespace-nowrap ${weekPattern === 'weekB' ? 'bg-amber-600 shadow-sm text-white' : 'text-amber-700 hover:bg-amber-100/70'}`}
+                                        className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all whitespace-nowrap shrink-0 ${weekPattern === 'weekB' ? 'bg-white shadow-sm text-amber-700 font-semibold' : 'text-slate-600 hover:text-amber-700'}`}
                                     >
                                         <span className="hidden md:inline">{t.week_pattern_b}</span>
                                         <span className="md:hidden">B (2·4)</span>
                                     </button>
                                 </div>
                             )}
+                        </div>
 
+                        <div className="flex items-center gap-2 ml-auto">
                             {appointments.length > 0 && (
-                                <div className="hidden sm:flex flex-wrap items-center gap-1.5">
-                                    <div className="relative">
-                                        <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#8393A7]" />
-                                        <input
-                                            type="text"
-                                            value={weeklySearch}
-                                            onChange={(e) => setWeeklySearch(e.target.value)}
-                                            placeholder={t.search_classes_short}
-                                            className="pl-6 pr-2 py-1 text-[11px] sm:text-xs border border-[#ADB9C9] rounded-lg bg-[#EBEFF3]/40 focus:bg-white focus:ring-2 focus:ring-[#0081D5] outline-none w-36 sm:w-44 lg:w-48 text-[#374355]"
-                                        />
-                                    </div>
-
-                                    <div className="hidden lg:flex relative items-center">
-                                        <MapPin size={12} className="absolute left-2 text-[#8393A7] pointer-events-none" />
-                                        <select
-                                            value={weeklyLocationFilter}
-                                            onChange={(e) => setWeeklyLocationFilter(e.target.value)}
-                                            aria-label={t.all_locations}
-                                            className={`pl-6 pr-2 py-1 text-xs font-bold border rounded-lg outline-none cursor-pointer ${weeklyLocationFilter !== 'all' ? 'bg-[#0081D5]/10 border-[#0081D5] text-[#0081D5]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
-                                        >
-                                            <option value="all">{t.all_locations}</option>
-                                            {weeklyLocations.values.map(loc => (
-                                                <option key={loc} value={loc}>{loc}</option>
-                                            ))}
-                                            {weeklyLocations.hasEmpty && (
-                                                <option value="__none__">{t.no_location}</option>
-                                            )}
-                                        </select>
-                                    </div>
-
-                                    <div className="hidden lg:flex relative items-center">
-                                        <Tag size={12} className="absolute left-2 text-[#A939B9] pointer-events-none" />
-                                        <select
-                                            value={weeklyTagFilter}
-                                            onChange={(e) => setWeeklyTagFilter(e.target.value)}
-                                            aria-label={t.all_tags}
-                                            className={`pl-6 pr-2 py-1 text-xs font-bold border rounded-lg outline-none cursor-pointer ${weeklyTagFilter !== 'all' ? 'bg-[#A939B9]/10 border-[#A939B9] text-[#A939B9]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
-                                        >
-                                            <option value="all">{t.all_tags}</option>
-                                            {allTags.map(tag => (
-                                                <option key={tag} value={tag}>{tag}</option>
-                                            ))}
-                                            <option value="__none__">{t.no_tag}</option>
-                                        </select>
-                                    </div>
-
-                                    {hasWeeklyFilter && (
+                                <div className="relative hidden sm:block">
+                                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                                    <input
+                                        type="text"
+                                        value={weeklySearch}
+                                        onChange={(e) => setWeeklySearch(e.target.value)}
+                                        placeholder={t.search_classes_short}
+                                        className="pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50/70 focus:bg-white focus:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5]/20 outline-none w-44 lg:w-56 text-slate-800 placeholder:text-slate-400 transition-colors"
+                                    />
+                                    {weeklySearch && (
                                         <button
                                             type="button"
-                                            onClick={() => {
-                                                setWeeklySearch('');
-                                                setWeeklyLocationFilter('all');
-                                                setWeeklyTagFilter('all');
-                                            }}
-                                            className="text-xs font-bold text-[#D1335B] hover:underline flex items-center gap-1 px-1"
+                                            onClick={() => setWeeklySearch('')}
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                            aria-label={t.clear_btn}
                                         >
-                                            <RotateCcw size={11} /> {t.clear_btn}
+                                            <X size={12} />
                                         </button>
-                                    )}
-                                    {hasWeeklyFilter && (
-                                        <span className="text-[11px] text-[#53657D] font-medium">
-                                            {filteredWeeklyAppointments.length}/{appointments.length}
-                                        </span>
                                     )}
                                 </div>
                             )}
-                        </div>
 
-                        <button
-                            onClick={() => openWizard(null)}
-                            className="flex items-center gap-1 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold bg-[#0081D5] text-white hover:bg-[#0081D5]/90 shadow-sm transition-colors whitespace-nowrap"
-                        >
-                            <Wand2 size={13} />
-                            <span className="hidden sm:inline">{t.scheduling_wizard}</span>
-                            <span className="sm:hidden">{t.add_class}</span>
-                        </button>
+                            {/* Consolidated Filters (N) Popover */}
+                            <div ref={weeklyFiltersRef} className="relative">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsWeeklyFiltersOpen(v => !v)}
+                                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                                        activeWeeklyFilterCount > 0 || isWeeklyFiltersOpen
+                                            ? 'border-[#0081D5]/40 bg-[#0081D5]/5 text-[#0081D5]'
+                                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                    }`}
+                                >
+                                    <SlidersHorizontal size={13} />
+                                    <span>{lang === 'ja' ? 'フィルター' : 'Filters'}</span>
+                                    {activeWeeklyFilterCount > 0 && (
+                                        <span className="px-1.5 py-0.2 rounded-full bg-[#0081D5] text-white text-[10px] font-bold tabular-nums leading-4">
+                                            {activeWeeklyFilterCount}
+                                        </span>
+                                    )}
+                                </button>
+
+                                {isWeeklyFiltersOpen && (
+                                    <div className="absolute right-0 mt-1.5 w-72 bg-white rounded-xl shadow-lg border border-slate-200 p-4 z-50 space-y-3.5 text-xs">
+                                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                                            <span className="font-semibold text-slate-900">{lang === 'ja' ? '表示フィルター' : 'Display Filters'}</span>
+                                            {(hasWeeklyFilter || showSunday) && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setWeeklySearch('');
+                                                        setWeeklyLocationFilter('all');
+                                                        setWeeklyTagFilter('all');
+                                                        setShowSunday(false);
+                                                    }}
+                                                    className="text-[11px] font-medium text-rose-600 hover:underline flex items-center gap-1"
+                                                >
+                                                    <RotateCcw size={11} /> {t.clear_btn}
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        <div className="sm:hidden">
+                                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">{lang === 'ja' ? '検索' : 'Search'}</label>
+                                            <input
+                                                type="text"
+                                                value={weeklySearch}
+                                                onChange={(e) => setWeeklySearch(e.target.value)}
+                                                placeholder={t.search_classes_short}
+                                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs outline-none focus:border-[#0081D5]"
+                                            />
+                                        </div>
+
+                                        {appointments.length > 0 && (
+                                            <>
+                                                <div>
+                                                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 mb-1">
+                                                        <MapPin size={12} className="text-slate-400" /> {lang === 'ja' ? '場所' : 'Location'}
+                                                    </label>
+                                                    <select
+                                                        value={weeklyLocationFilter}
+                                                        onChange={(e) => setWeeklyLocationFilter(e.target.value)}
+                                                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-[#0081D5] cursor-pointer"
+                                                    >
+                                                        <option value="all">{t.all_locations}</option>
+                                                        {weeklyLocations.values.map(loc => (
+                                                            <option key={loc} value={loc}>{loc}</option>
+                                                        ))}
+                                                        {weeklyLocations.hasEmpty && (
+                                                            <option value="__none__">{t.no_location}</option>
+                                                        )}
+                                                    </select>
+                                                </div>
+
+                                                <div>
+                                                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 mb-1">
+                                                        <Tag size={12} className="text-slate-400" /> {lang === 'ja' ? 'タグ' : 'Tag'}
+                                                    </label>
+                                                    <select
+                                                        value={weeklyTagFilter}
+                                                        onChange={(e) => setWeeklyTagFilter(e.target.value)}
+                                                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-[#0081D5] cursor-pointer"
+                                                    >
+                                                        <option value="all">{t.all_tags}</option>
+                                                        {allTags.map(tag => (
+                                                            <option key={tag} value={tag}>{tag}</option>
+                                                        ))}
+                                                        <option value="__none__">{t.no_tag}</option>
+                                                    </select>
+                                                </div>
+                                            </>
+                                        )}
+
+                                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                                            <div>
+                                                <div className="font-medium text-slate-800">{lang === 'ja' ? '日曜日を表示' : 'Show Sunday'}</div>
+                                                <div className="text-[10px] text-slate-400">{lang === 'ja' ? '予定がない日曜も表示' : 'Show empty Sunday column'}</div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                role="switch"
+                                                aria-checked={showSunday}
+                                                onClick={() => setShowSunday(v => !v)}
+                                                className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${showSunday ? 'bg-[#0081D5]' : 'bg-slate-200'}`}
+                                            >
+                                                <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${showSunday ? 'translate-x-4.5' : 'translate-x-0.5'}`} style={{ transform: showSunday ? 'translateX(18px)' : 'translateX(2px)' }} />
+                                            </button>
+                                        </div>
+
+                                        {hasWeeklyFilter && (
+                                            <div className="text-[11px] text-slate-500 text-right tabular-nums">
+                                                {filteredWeeklyAppointments.length} / {appointments.length} {t.classes_count.toLowerCase()}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => openWizard(null)}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
+                            >
+                                <Wand2 size={13} className="text-slate-500" />
+                                <span className="hidden sm:inline">{t.scheduling_wizard}</span>
+                            </button>
+                        </div>
                     </div>
 
                     {plannerMode === 'template' ? (
-                        <div className="flex-1 overflow-auto relative" ref={calendarRef}>
+                        <div className="flex-1 overflow-auto relative bg-white" ref={calendarRef}>
                             {appointments.length === 0 && (
-                                <div className="mx-4 mt-4 mb-1 bg-white border border-[#ADB9C9] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
+                                <div className="mx-4 mt-4 mb-2 bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                                     <div>
-                                        <div className="font-bold text-[#374355] text-sm">
+                                        <div className="font-semibold text-slate-900 text-sm">
                                             {t.empty_year_title} {Logic.formatAcademicYear(activeYear)}
                                         </div>
-                                        <p className="text-xs text-[#8393A7] mt-0.5">{t.empty_year_desc}</p>
+                                        <p className="text-xs text-slate-500 mt-0.5">{t.empty_year_desc}</p>
                                     </div>
                                     <button
                                         onClick={() => setIsRolloverModalOpen(true)}
-                                        className="px-4 py-2 bg-[#0081D5] text-white rounded-lg text-xs font-bold hover:bg-[#0081D5]/90 flex items-center gap-1.5 whitespace-nowrap shadow-sm"
+                                        className="px-4 py-2 bg-[#0081D5] text-white rounded-lg text-xs font-semibold hover:bg-[#0070ba] flex items-center gap-1.5 whitespace-nowrap shadow-sm"
                                     >
                                         <CalendarPlus size={15} />
                                         {store.years[String(previousYear)]?.appointments.length
@@ -1866,26 +1996,26 @@ export default function App() {
                                 </div>
                             )}
 
-                            <div className="flex min-w-[620px] sm:min-w-[780px] lg:min-w-[920px] pb-20">
-                                <div className="w-11 sm:w-14 lg:w-16 flex-shrink-0 bg-white border-r border-[#ADB9C9] sticky left-0 z-20">
-                                    <div className="h-10 border-b border-[#ADB9C9] bg-[#EBEFF3] sticky top-0 z-30 box-border"></div>
+                            <div className="flex min-w-[640px] sm:min-w-[780px] lg:min-w-[920px] pb-20">
+                                <div className="w-12 sm:w-14 lg:w-16 flex-shrink-0 bg-white border-r border-slate-200 sticky left-0 z-20">
+                                    <div className="h-10 border-b border-slate-200 bg-slate-50 sticky top-0 z-30 box-border"></div>
                                     {Array.from({ length: CONSTANTS.END_HOUR - CONSTANTS.START_HOUR }).map((_, i) => (
                                         <div
                                             key={i}
-                                            className="border-t border-[#EBEFF3] text-[10px] sm:text-xs text-[#8393A7] text-right pr-1 sm:pr-2 relative box-border first:border-t-0"
+                                            className="border-t border-slate-100 text-[10px] sm:text-[11px] text-slate-400 text-right pr-2 relative box-border first:border-t-0 tabular-nums"
                                             style={{ height: CONSTANTS.PIXELS_PER_HOUR }}
                                         >
-                                            <span className={`absolute right-1 sm:right-2 ${i === 0 ? 'top-0.5' : 'top-0 transform -translate-y-1/2'}`}>
+                                            <span className={`absolute right-2 ${i === 0 ? 'top-1' : 'top-0 transform -translate-y-1/2'}`}>
                                                 {Logic.formatTime(CONSTANTS.START_HOUR + i, 0)}
                                             </span>
                                         </div>
                                     ))}
                                 </div>
 
-                                {CONSTANTS.DAYS.map((day, dayIndex) => (
+                                {visibleDayIndices.map((dayIndex) => (
                                     <DayColumn
-                                        key={day}
-                                        day={lang === 'ja' ? CONSTANTS.DAYS_JP[dayIndex] : day}
+                                        key={CONSTANTS.DAYS[dayIndex]}
+                                        day={lang === 'ja' ? CONSTANTS.DAYS_JP[dayIndex] : CONSTANTS.DAYS[dayIndex]}
                                         dayIndex={dayIndex}
                                         appointments={filteredByDay[dayIndex]}
                                         dayLayout={dayLayouts[dayIndex]}
@@ -1914,12 +2044,14 @@ export default function App() {
                                 onEditAppt={handleOpenEditAppt}
                                 onUpdateAppt={handleSave}
                                 onShowToast={(msg) => showToast(msg, 'success')}
+                                showSunday={showSunday}
                                 lang={lang}
                             />
                         </Suspense>
                     )}
                 </div>
-            )}
+                );
+            })()}
 
             {currentView === 'Calendar' && (
                 <Suspense fallback={<ViewFallback />}>

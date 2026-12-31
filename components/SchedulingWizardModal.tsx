@@ -25,7 +25,9 @@ import {
     ExternalLink,
     Building2,
     MapPin,
-    Layers
+    Layers,
+    ChevronDown,
+    ChevronUp
 } from 'lucide-react';
 import { MiniCalendarDatePicker } from './MiniCalendarDatePicker';
 import { WeeksOfMonthPicker } from './WeeksOfMonthPicker';
@@ -95,11 +97,22 @@ export const SchedulingWizardModal: React.FC<Props> = ({
         isInitialExisting && initialAppt ? initialAppt.id : (appointments[0]?.id || '')
     );
     const [keepSeriesTogether, setKeepSeriesTogether] = useState(true);
+    const [preserveQuotas, setPreserveQuotas] = useState(true);
     const [selectedSeriesIds, setSelectedSeriesIds] = useState<Set<string>>(() => {
         const anchor = isInitialExisting && initialAppt ? initialAppt : undefined;
         if (!anchor) return new Set();
         return new Set(Logic.findSameLocationSeries(anchor, appointments).map(a => a.id));
     });
+    const [seriesTargets, setSeriesTargets] = useState<Record<string, number>>(() => {
+        const anchor = isInitialExisting && initialAppt ? initialAppt : undefined;
+        if (!anchor) return {};
+        const map: Record<string, number> = {};
+        Logic.findSameLocationSeries(anchor, appointments).forEach(a => {
+            map[a.id] = Math.max(0, a.targetLessons ?? 0);
+        });
+        return map;
+    });
+    const [expandedSeriesPreviewId, setExpandedSeriesPreviewId] = useState<string | null>(null);
     const [params, setParams] = useState<AutoScheduleParams>(() => {
         const base = buildParamsFromAppt(initialAppt);
         if (isInitialExisting && initialAppt) {
@@ -111,6 +124,11 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                 if (linkedClients.length > 0) {
                     base.skipObon = linkedClients.some(c => c.observeObon !== false);
                     base.observeSummerVacation = base.observeSummerVacation || linkedClients.some(c => Boolean(c.observeSummerVacation));
+                }
+                if (series.some(a => a.frequency === 'Weekly' && (!a.weeksOfMonth || a.weeksOfMonth.length >= 5))) {
+                    base.frequency = 'Weekly';
+                    delete base.weeksOfMonth;
+                    delete base.dayFrequencies;
                 }
             }
         }
@@ -136,11 +154,27 @@ export const SchedulingWizardModal: React.FC<Props> = ({
     }, [mode, anchorAppt, keepSeriesTogether, sameLocationSeries, selectedSeriesIds]);
 
     const isSeriesActive = mode === 'existing' && keepSeriesTogether && includedSeriesAppts.length > 1;
+    const isPreserveQuotasActive = isSeriesActive && preserveQuotas;
+
+    const getMemberTarget = (member: Appointment): number => {
+        const val = seriesTargets[member.id];
+        return Math.max(0, val !== undefined ? val : (member.targetLessons ?? 0));
+    };
+
+    const setMemberTarget = (memberId: string, nextVal: number) => {
+        setSeriesTargets(prev => ({ ...prev, [memberId]: Math.max(0, nextVal) }));
+    };
 
     const applyAnchorSelection = (target: Appointment) => {
         const series = Logic.findSameLocationSeries(target, appointments);
         setSelectedExistingId(target.id);
         setSelectedSeriesIds(new Set(series.map(a => a.id)));
+        const nextTargets: Record<string, number> = {};
+        series.forEach(a => {
+            nextTargets[a.id] = Math.max(0, a.targetLessons ?? 0);
+        });
+        setSeriesTargets(nextTargets);
+        setExpandedSeriesPreviewId(null);
         setKeepSeriesTogether(true);
         const nextParams = buildParamsFromAppt(target);
         if (series.length > 1) {
@@ -150,6 +184,11 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             if (linkedClients.length > 0) {
                 nextParams.skipObon = linkedClients.some(c => c.observeObon !== false);
                 nextParams.observeSummerVacation = nextParams.observeSummerVacation || linkedClients.some(c => Boolean(c.observeSummerVacation));
+            }
+            if (series.some(a => a.frequency === 'Weekly' && (!a.weeksOfMonth || a.weeksOfMonth.length >= 5))) {
+                nextParams.frequency = 'Weekly';
+                delete nextParams.weeksOfMonth;
+                delete nextParams.dayFrequencies;
             }
         }
         setParams(nextParams);
@@ -162,6 +201,8 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             if (target) applyAnchorSelection(target);
         } else {
             setSelectedSeriesIds(new Set());
+            setSeriesTargets({});
+            setExpandedSeriesPreviewId(null);
             setParams(prev => ({
                 ...prev,
                 existingId: undefined,
@@ -225,10 +266,16 @@ export const SchedulingWizardModal: React.FC<Props> = ({
         return { ruleCount, dayCount: daySet.size };
     }, [seriesClients, academicYearStart]);
 
+    const recommendedPoolTarget = useMemo(() => {
+        if (!isPreserveQuotasActive) return params.targetLessons;
+        return Logic.computeSeriesSharedPoolTarget(includedSeriesAppts, seriesTargets, params.daysOfWeek);
+    }, [isPreserveQuotasActive, includedSeriesAppts, seriesTargets, params.daysOfWeek, params.targetLessons]);
+
     const effectiveParams: AutoScheduleParams = useMemo(() => {
         if (!isSeriesActive) return params;
         return {
             ...params,
+            targetLessons: isPreserveQuotasActive ? recommendedPoolTarget : params.targetLessons,
             seriesSlots: includedSeriesAppts.map(a => ({
                 id: a.id,
                 startHour: a.startHour,
@@ -238,11 +285,76 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                 clientId: a.clientId
             }))
         };
-    }, [isSeriesActive, includedSeriesAppts, params]);
+    }, [isSeriesActive, isPreserveQuotasActive, recommendedPoolTarget, includedSeriesAppts, params]);
 
     const result = useMemo(() => {
         return Logic.autoScheduleLessons(effectiveParams, appointments, personalHolidays, academicYearStart);
     }, [effectiveParams, appointments, personalHolidays, academicYearStart, clients]);
+
+    const excludedSeriesIdSet = useMemo(
+        () => new Set(includedSeriesAppts.map(a => a.id)),
+        [includedSeriesAppts]
+    );
+
+    const activeSharedPoolDates = useMemo(() => {
+        if (step === 1) return result.defaultSelectedDates;
+        return Array.from(selectedDates).sort();
+    }, [step, result.defaultSelectedDates, selectedDates]);
+
+    const seriesMemberSchedules = useMemo(() => {
+        if (!isPreserveQuotasActive) return new Map<string, ReturnType<typeof Logic.buildSeriesMemberSchedule>>();
+        const map = new Map<string, ReturnType<typeof Logic.buildSeriesMemberSchedule>>();
+        includedSeriesAppts.forEach(member => {
+            const sched = Logic.buildSeriesMemberSchedule(
+                member,
+                getMemberTarget(member),
+                activeSharedPoolDates,
+                params.daysOfWeek,
+                effectiveParams,
+                appointments,
+                personalHolidays,
+                academicYearStart,
+                excludedSeriesIdSet
+            );
+            map.set(member.id, sched);
+        });
+        return map;
+    }, [
+        isPreserveQuotasActive,
+        includedSeriesAppts,
+        seriesTargets,
+        activeSharedPoolDates,
+        params.daysOfWeek,
+        effectiveParams,
+        appointments,
+        personalHolidays,
+        academicYearStart,
+        excludedSeriesIdSet,
+        clients
+    ]);
+
+    const seriesQuotaSummary = useMemo(() => {
+        if (!isPreserveQuotasActive) {
+            return { metCount: 0, shortCount: 0, totalOtherConflicts: 0, earliestOtherConflictDate: undefined as string | undefined };
+        }
+        let metCount = 0;
+        let shortCount = 0;
+        let totalOtherConflicts = 0;
+        let earliestOtherConflictDate: string | undefined;
+        includedSeriesAppts.forEach(m => {
+            const s = seriesMemberSchedules.get(m.id);
+            if (!s) return;
+            if (s.shortfall === 0 && s.overage === 0) metCount++;
+            else if (s.shortfall > 0) shortCount++;
+            totalOtherConflicts += s.otherDayConflicts.length;
+            s.otherDayConflicts.forEach(c => {
+                if (!earliestOtherConflictDate || c.dateStr < earliestOtherConflictDate) {
+                    earliestOtherConflictDate = c.dateStr;
+                }
+            });
+        });
+        return { metCount, shortCount, totalOtherConflicts, earliestOtherConflictDate };
+    }, [isPreserveQuotasActive, includedSeriesAppts, seriesMemberSchedules]);
 
     const handleGoToPreview = () => {
         setSelectedDates(new Set(result.defaultSelectedDates));
@@ -263,6 +375,8 @@ export const SchedulingWizardModal: React.FC<Props> = ({
             .filter(c => selectedDates.has(c.dateStr) && c.conflicts.length > 0)
             .sort((a, b) => a.dateStr.localeCompare(b.dateStr));
     }, [result.allCandidates, selectedDates]);
+
+    const totalCombinedConflicts = selectedConflicts.length + (isPreserveQuotasActive ? seriesQuotaSummary.totalOtherConflicts : 0);
 
     const selectedExtraCount = useMemo(() => {
         return result.allCandidates.filter(c => selectedDates.has(c.dateStr) && c.tier === 'extra').length;
@@ -291,13 +405,49 @@ export const SchedulingWizardModal: React.FC<Props> = ({
 
     const handleApply = (jumpToFirstConflict: boolean = false) => {
         const sortedSelected = Array.from(selectedDates).sort();
-        const jumpDate = jumpToFirstConflict && selectedConflicts.length > 0
-            ? selectedConflicts[0].dateStr
-            : undefined;
+        const firstSharedConflict = selectedConflicts[0]?.dateStr;
+        const firstOtherConflict = isPreserveQuotasActive ? seriesQuotaSummary.earliestOtherConflictDate : undefined;
+        const earliestConflict = firstSharedConflict && firstOtherConflict
+            ? (firstSharedConflict < firstOtherConflict ? firstSharedConflict : firstOtherConflict)
+            : (firstSharedConflict || firstOtherConflict);
+        const jumpDate = jumpToFirstConflict && earliestConflict ? earliestConflict : undefined;
 
         if (isSeriesActive && includedSeriesAppts.length > 1) {
             const finalAppts: Appointment[] = includedSeriesAppts.map(existingAppt => {
                 const linkedClient = existingAppt.clientId ? clients.find(c => c.id === existingAppt.clientId) : undefined;
+                if (isPreserveQuotasActive) {
+                    const memberSchedule = seriesMemberSchedules.get(existingAppt.id) || Logic.buildSeriesMemberSchedule(
+                        existingAppt,
+                        getMemberTarget(existingAppt),
+                        sortedSelected,
+                        params.daysOfWeek,
+                        effectiveParams,
+                        appointments,
+                        personalHolidays,
+                        academicYearStart,
+                        excludedSeriesIdSet
+                    );
+                    const baseAppt: Appointment = Logic.sanitizeAppointment({
+                        ...existingAppt,
+                        targetLessons: Math.max(0, getMemberTarget(existingAppt)),
+                        observeSummerVacation: Boolean(params.observeSummerVacation || linkedClient?.observeSummerVacation),
+                        excludedDates: [],
+                        additionalDates: [],
+                        substituteDates: existingAppt.substituteDates ? [...existingAppt.substituteDates] : []
+                    });
+                    const { excludedDates, additionalDates } = Logic.buildAppointmentOverrides(
+                        baseAppt,
+                        memberSchedule.selectedDates,
+                        personalHolidays,
+                        academicYearStart
+                    );
+                    return {
+                        ...baseAppt,
+                        excludedDates,
+                        additionalDates
+                    };
+                }
+
                 const baseAppt: Appointment = Logic.sanitizeAppointment({
                     ...existingAppt,
                     frequency: params.frequency,
@@ -397,6 +547,11 @@ export const SchedulingWizardModal: React.FC<Props> = ({
         const d = Logic.parseLocalDate(dateStr);
         const dayLabel = (lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS)[d.getDay()];
         return `${d.getMonth() + 1}/${d.getDate()} (${dayLabel})`;
+    };
+
+    const formatDayList = (days: number[]) => {
+        const labels = lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS;
+        return [...new Set(days)].sort((a, b) => a - b).map(d => labels[d]).join(', ');
     };
 
     const canPreview = params.daysOfWeek.length > 0 && params.startDate <= params.endDate && params.durationMinutes >= 5;
@@ -502,8 +657,27 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                             </div>
                                             {keepSeriesTogether && (
                                                 <>
-                                                    <p className="text-[11px] text-[#53657D]">{t.wizard_series_hint}</p>
-                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 bg-white/80 border border-[#0081D5]/20 rounded-lg px-3 py-2">
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="text-xs font-bold text-slate-800">{t.wizard_series_keep_quotas}</div>
+                                                            <div className="text-[11px] text-slate-500 mt-0.5">
+                                                                {preserveQuotas ? t.wizard_series_quotas_hint : t.wizard_series_force_same_hint}
+                                                            </div>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            role="switch"
+                                                            aria-checked={preserveQuotas}
+                                                            onClick={() => setPreserveQuotas(prev => !prev)}
+                                                            className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${preserveQuotas ? 'bg-[#0081D5]' : 'bg-slate-300'}`}
+                                                        >
+                                                            <span
+                                                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${preserveQuotas ? 'translate-x-[18px]' : 'translate-x-[3px]'}`}
+                                                            />
+                                                        </button>
+                                                    </div>
+
+                                                    <div className="space-y-1.5">
                                                         {sameLocationSeries.map(member => {
                                                             const isAnchor = anchorAppt?.id === member.id;
                                                             const isChecked = isAnchor || selectedSeriesIds.has(member.id);
@@ -514,12 +688,16 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                                                     return `${Logic.formatTime(member.startHour, member.startMinute)}–${Logic.formatTime(Math.floor(mEnd / 60), mEnd % 60)}`;
                                                                 })();
                                                             const memberColor = Logic.getApptColor(member).hex;
+                                                            const hasExtraDays = (member.daysOfWeek || []).some(d => !params.daysOfWeek.includes(d));
+                                                            const memberTargetVal = getMemberTarget(member);
+                                                            const memberSched = isPreserveQuotasActive && isChecked ? seriesMemberSchedules.get(member.id) : undefined;
+                                                            const memberMet = memberSched ? memberSched.shortfall === 0 : true;
                                                             return (
-                                                                <label
+                                                                <div
                                                                     key={member.id}
-                                                                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${isChecked ? 'bg-white border-[#0081D5]/40 text-[#374355]' : 'bg-white/50 border-[#C9D3DF] text-[#8393A7]'} ${isAnchor ? 'cursor-default' : 'cursor-pointer hover:border-[#0081D5]'}`}
+                                                                    className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs transition-colors ${isChecked ? 'bg-white border-[#0081D5]/40 text-slate-800' : 'bg-white/50 border-slate-200 text-slate-400'}`}
                                                                 >
-                                                                    <span className="flex items-center gap-2 min-w-0">
+                                                                    <label className={`flex items-center gap-2 min-w-0 flex-1 ${isAnchor ? 'cursor-default' : 'cursor-pointer'}`}>
                                                                         <input
                                                                             type="checkbox"
                                                                             checked={isChecked}
@@ -527,11 +705,37 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                                                             onChange={() => toggleSeriesMember(member.id)}
                                                                             className="rounded accent-[#0081D5]"
                                                                         />
-                                                                        <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: memberColor }} />
-                                                                        <span className="font-bold truncate">{member.title || t.new_lesson}</span>
-                                                                    </span>
-                                                                    <span className="text-[11px] font-mono text-[#53657D] whitespace-nowrap">{mRange}</span>
-                                                                </label>
+                                                                        <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: memberColor }} />
+                                                                        <span className="font-semibold truncate">{member.title || t.new_lesson}</span>
+                                                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap ${hasExtraDays ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-slate-100 text-slate-600'}`}>
+                                                                            {formatDayList(member.daysOfWeek || [])}
+                                                                        </span>
+                                                                        <span className="text-[11px] font-mono text-slate-500 whitespace-nowrap hidden sm:inline">{mRange}</span>
+                                                                    </label>
+                                                                    {preserveQuotas && isChecked && (
+                                                                        <div className="flex items-center gap-2 flex-shrink-0">
+                                                                            <div className="flex items-center gap-1">
+                                                                                <span className="text-[10px] font-medium text-slate-500">{t.wizard_series_quota_col}</span>
+                                                                                <input
+                                                                                    type="number"
+                                                                                    min={0}
+                                                                                    max={200}
+                                                                                    value={memberTargetVal}
+                                                                                    onChange={e => setMemberTarget(member.id, parseInt(e.target.value, 10) || 0)}
+                                                                                    className="w-14 border border-slate-200 rounded px-1.5 py-0.5 text-xs font-bold text-slate-800 text-right tabular-nums focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                                                                />
+                                                                            </div>
+                                                                            {memberSched && (
+                                                                                <span
+                                                                                    title={hasExtraDays ? `${memberSched.sharedDates.length} ${t.wizard_series_shared_label} + ${memberSched.otherDayDates.length} ${t.wizard_series_other_days_label}` : `${memberSched.sharedDates.length} ${t.wizard_series_shared_label}`}
+                                                                                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums whitespace-nowrap ${memberMet ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}
+                                                                                >
+                                                                                    {memberSched.selectedDates.length}/{memberTargetVal}
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
                                                             );
                                                         })}
                                                     </div>
@@ -542,28 +746,46 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                 </div>
                             )}
 
-                            {/* Title, Location & Target Count (or Series Summary + Target Count) */}
+                            {/* Title, Location & Target Count (or Series Summary + Target/Pool Count) */}
                             {isSeriesActive ? (
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
-                                    <div className="md:col-span-2 bg-[#EBEFF3]/60 border border-[#C9D3DF] rounded-lg px-3.5 py-2.5 text-xs text-[#53657D] space-y-1">
-                                        <div className="font-bold text-[#374355]">
+                                    <div className="md:col-span-2 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 text-xs text-slate-600 space-y-1">
+                                        <div className="font-bold text-slate-800">
                                             {includedSeriesAppts.length} {t.wizard_series_badge} · {timeRangeLabel}
                                         </div>
-                                        <div>{t.wizard_series_time_note}</div>
+                                        <div>
+                                            {isPreserveQuotasActive
+                                                ? t.wizard_series_quotas_hint
+                                                : t.wizard_series_time_note}
+                                        </div>
                                     </div>
-                                    <div className="bg-[#0081D5]/5 border border-[#0081D5]/30 rounded-lg px-3 py-2">
-                                        <label className="text-xs font-bold text-[#0081D5] flex items-center gap-1 mb-0.5">
-                                            <Target size={13} /> {t.wizard_target_count}
-                                        </label>
-                                        <input
-                                            type="number"
-                                            min={1}
-                                            max={200}
-                                            value={params.targetLessons}
-                                            onChange={e => setParams(prev => ({ ...prev, targetLessons: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
-                                            className="w-full border border-[#0081D5]/40 bg-white rounded px-2.5 py-1 text-base font-bold text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                        />
-                                    </div>
+                                    {isPreserveQuotasActive ? (
+                                        <div className="bg-[#0081D5]/5 border border-[#0081D5]/30 rounded-lg px-3 py-2">
+                                            <div className="text-[11px] font-bold text-[#0081D5] flex items-center gap-1 mb-0.5">
+                                                <Target size={13} /> {t.wizard_series_shared_pool}
+                                            </div>
+                                            <div className="text-xl font-bold text-slate-900 tabular-nums leading-tight">
+                                                {recommendedPoolTarget}
+                                            </div>
+                                            <div className="text-[10px] text-slate-500 mt-0.5 truncate">
+                                                {formatDayList(params.daysOfWeek)}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="bg-[#0081D5]/5 border border-[#0081D5]/30 rounded-lg px-3 py-2">
+                                            <label className="text-xs font-bold text-[#0081D5] flex items-center gap-1 mb-0.5">
+                                                <Target size={13} /> {t.wizard_target_count}
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={1}
+                                                max={200}
+                                                value={params.targetLessons}
+                                                onChange={e => setParams(prev => ({ ...prev, targetLessons: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
+                                                className="w-full border border-[#0081D5]/40 bg-white rounded px-2.5 py-1 text-base font-bold text-[#374355] focus:ring-2 focus:ring-[#0081D5] outline-none"
+                                            />
+                                        </div>
+                                    )}
                                 </div>
                             ) : (
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -944,9 +1166,15 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                         </span>
                                     )}
                                 </div>
-                                <div className={`font-bold px-2.5 py-1 rounded-full ${result.shortfall === 0 ? 'bg-[#03BD5B]/15 text-[#03BD5B]' : 'bg-[#D1335B]/15 text-[#D1335B]'}`}>
-                                    {result.defaultSelectedDates.length} / {params.targetLessons} {t.lessons}
-                                </div>
+                                {isPreserveQuotasActive ? (
+                                    <div className={`font-bold px-2.5 py-1 rounded-full tabular-nums ${seriesQuotaSummary.shortCount === 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                                        {seriesQuotaSummary.metCount} / {includedSeriesAppts.length} {seriesQuotaSummary.shortCount === 0 ? t.wizard_series_all_met : t.wizard_series_some_short}
+                                    </div>
+                                ) : (
+                                    <div className={`font-bold px-2.5 py-1 rounded-full tabular-nums ${result.shortfall === 0 ? 'bg-[#03BD5B]/15 text-[#03BD5B]' : 'bg-[#D1335B]/15 text-[#D1335B]'}`}>
+                                        {result.defaultSelectedDates.length} / {params.targetLessons} {t.lessons}
+                                    </div>
+                                )}
                             </div>
                         </>
                     )}
@@ -966,31 +1194,137 @@ export const SchedulingWizardModal: React.FC<Props> = ({
 
                             {/* Summary KPI Strip */}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                <div className={`p-3 rounded-xl border ${currentShortfall === 0 && currentOver === 0 ? 'bg-[#03BD5B]/10 border-[#03BD5B]/30' : 'bg-[#FF9947]/10 border-[#FF9947]/30'}`}>
-                                    <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.sched} / {t.target}</div>
-                                    <div className="text-xl font-bold text-[#374355] mt-0.5">
-                                        {selectedDates.size} <span className="text-sm font-normal text-[#8393A7]">/ {params.targetLessons}</span>
+                                {isPreserveQuotasActive ? (
+                                    <div className={`p-3 rounded-xl border ${seriesQuotaSummary.shortCount === 0 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50/70 border-amber-200'}`}>
+                                        <div className="text-[11px] font-bold text-slate-500 uppercase">{t.wizard_series_quota_col}</div>
+                                        <div className={`text-xl font-bold mt-0.5 tabular-nums ${seriesQuotaSummary.shortCount === 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                            {seriesQuotaSummary.metCount} <span className="text-sm font-normal text-slate-500">/ {includedSeriesAppts.length}</span>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className={`p-3 rounded-xl border ${currentShortfall === 0 && currentOver === 0 ? 'bg-[#03BD5B]/10 border-[#03BD5B]/30' : 'bg-[#FF9947]/10 border-[#FF9947]/30'}`}>
+                                        <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.sched} / {t.target}</div>
+                                        <div className="text-xl font-bold text-[#374355] mt-0.5 tabular-nums">
+                                            {selectedDates.size} <span className="text-sm font-normal text-[#8393A7]">/ {params.targetLessons}</span>
+                                        </div>
+                                    </div>
+                                )}
+                                <div className={`p-3 rounded-xl border ${totalCombinedConflicts === 0 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'}`}>
+                                    <div className="text-[11px] font-bold text-slate-500 uppercase">{t.double_booked}</div>
+                                    <div className={`text-xl font-bold mt-0.5 flex items-center gap-1.5 tabular-nums ${totalCombinedConflicts === 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                        {totalCombinedConflicts === 0 ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+                                        {totalCombinedConflicts}
                                     </div>
                                 </div>
-                                <div className={`p-3 rounded-xl border ${selectedConflicts.length === 0 ? 'bg-[#03BD5B]/10 border-[#03BD5B]/30' : 'bg-[#D1335B]/10 border-[#D1335B]/40'}`}>
-                                    <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.double_booked}</div>
-                                    <div className={`text-xl font-bold mt-0.5 flex items-center gap-1.5 ${selectedConflicts.length === 0 ? 'text-[#03BD5B]' : 'text-[#D1335B]'}`}>
-                                        {selectedConflicts.length === 0 ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
-                                        {selectedConflicts.length}
+                                {isPreserveQuotasActive ? (
+                                    <div className="p-3 rounded-xl border bg-slate-50 border-slate-200">
+                                        <div className="text-[11px] font-bold text-slate-500 uppercase">{t.wizard_series_shared_pool}</div>
+                                        <div className="text-xl font-bold text-slate-800 mt-0.5 tabular-nums">
+                                            {selectedDates.size} <span className="text-sm font-normal text-slate-400">/ {recommendedPoolTarget}</span>
+                                        </div>
                                     </div>
-                                </div>
-                                <div className="p-3 rounded-xl border bg-[#EBEFF3]/60 border-[#ADB9C9]">
-                                    <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.extra_badge}</div>
-                                    <div className="text-xl font-bold text-[#374355] mt-0.5">{selectedExtraCount}</div>
-                                </div>
-                                <div className="p-3 rounded-xl border bg-[#EBEFF3]/60 border-[#ADB9C9]">
-                                    <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.time}</div>
-                                    <div className="text-sm font-bold text-[#374355] mt-1 leading-tight">{timeRangeLabel}</div>
+                                ) : (
+                                    <div className="p-3 rounded-xl border bg-[#EBEFF3]/60 border-[#ADB9C9]">
+                                        <div className="text-[11px] font-bold text-[#53657D] uppercase">{t.extra_badge}</div>
+                                        <div className="text-xl font-bold text-[#374355] mt-0.5 tabular-nums">{selectedExtraCount}</div>
+                                    </div>
+                                )}
+                                <div className="p-3 rounded-xl border bg-slate-50 border-slate-200">
+                                    <div className="text-[11px] font-bold text-slate-500 uppercase">{t.time}</div>
+                                    <div className="text-sm font-bold text-slate-800 mt-1 leading-tight">{timeRangeLabel}</div>
                                 </div>
                             </div>
 
-                            {/* Shortfall Alert */}
-                            {currentShortfall > 0 && (
+                            {/* Per-Class Quota Breakdown (Step 2) */}
+                            {isPreserveQuotasActive && (
+                                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                                    <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                                        <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                            <Target size={14} className="text-[#0081D5]" />
+                                            {t.wizard_series_breakdown_title}
+                                        </div>
+                                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${seriesQuotaSummary.shortCount === 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                                            {seriesQuotaSummary.shortCount === 0
+                                                ? t.wizard_series_all_met
+                                                : `${seriesQuotaSummary.shortCount} ${t.wizard_series_some_short}`}
+                                        </span>
+                                    </div>
+                                    <div className="divide-y divide-slate-100">
+                                        {includedSeriesAppts.map(member => {
+                                            const sched = seriesMemberSchedules.get(member.id);
+                                            if (!sched) return null;
+                                            const colorHex = Logic.getApptColor(member).hex;
+                                            const isExpanded = expandedSeriesPreviewId === member.id;
+                                            const isMet = sched.shortfall === 0;
+                                            const sharedSet = new Set(sched.sharedDates);
+                                            const otherConflictSet = new Set(sched.otherDayConflicts.map(c => c.dateStr));
+                                            const mRange = Logic.hasCustomDayTimes(member)
+                                                ? Logic.formatScheduleTimeSummary(member, lang)
+                                                : (() => {
+                                                    const mEnd = member.startHour * 60 + member.startMinute + member.durationMinutes;
+                                                    return `${Logic.formatTime(member.startHour, member.startMinute)}–${Logic.formatTime(Math.floor(mEnd / 60), mEnd % 60)}`;
+                                                })();
+                                            return (
+                                                <div key={member.id} className="px-4 py-2.5">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                        <div className="flex items-center gap-2 min-w-0">
+                                                            <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: colorHex }} />
+                                                            <span className="font-bold text-slate-800 truncate">{member.title || t.new_lesson}</span>
+                                                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium whitespace-nowrap">
+                                                                {formatDayList(member.daysOfWeek || [])}
+                                                            </span>
+                                                            <span className="text-[11px] font-mono text-slate-500 hidden sm:inline whitespace-nowrap">{mRange}</span>
+                                                        </div>
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <span className="text-[11px] text-slate-500 tabular-nums">
+                                                                {sched.sharedDates.length} {t.wizard_series_shared_label}
+                                                                {sched.otherDayDates.length > 0 && ` + ${sched.otherDayDates.length} ${t.wizard_series_other_days_label}`}
+                                                            </span>
+                                                            {sched.otherDayConflicts.length > 0 && (
+                                                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 tabular-nums">
+                                                                    <AlertTriangle size={10} /> {sched.otherDayConflicts.length} {t.wizard_series_other_conflict}
+                                                                </span>
+                                                            )}
+                                                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${isMet ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                                                                {sched.selectedDates.length} / {sched.targetLessons}
+                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setExpandedSeriesPreviewId(isExpanded ? null : member.id)}
+                                                                className="text-[11px] font-semibold text-[#0081D5] hover:underline inline-flex items-center gap-0.5"
+                                                            >
+                                                                {isExpanded ? t.wizard_series_hide_dates : t.wizard_series_view_dates}
+                                                                {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                    {isExpanded && (
+                                                        <div className="mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap gap-1 max-h-36 overflow-y-auto">
+                                                            {sched.selectedDates.map(dStr => {
+                                                                const isShared = sharedSet.has(dStr);
+                                                                const isOtherConflict = otherConflictSet.has(dStr);
+                                                                const chipTone = isOtherConflict
+                                                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                                    : isShared
+                                                                        ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                                                                return (
+                                                                    <span key={dStr} className={`px-1.5 py-0.5 rounded border text-[10px] font-medium tabular-nums ${chipTone}`}>
+                                                                        {formatChipDate(dStr)}
+                                                                    </span>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Shortfall Alert (single-class / force-same mode) */}
+                            {!isPreserveQuotasActive && currentShortfall > 0 && (
                                 <div className="bg-[#FF9947]/15 border border-[#FF9947]/50 rounded-xl p-4 flex items-start gap-3">
                                     <AlertTriangle size={18} className="text-[#d97526] flex-shrink-0 mt-0.5" />
                                     <div className="text-sm text-[#374355]">
@@ -1011,12 +1345,12 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                             )}
 
                             {/* Prominent Double Bookings Report */}
-                            {selectedConflicts.length > 0 ? (
+                            {totalCombinedConflicts > 0 ? (
                                 <div className="bg-[#D1335B]/5 border-2 border-[#D1335B]/40 rounded-xl p-4">
                                     <div className="flex items-center justify-between mb-3">
                                         <div className="flex items-center gap-2 text-[#D1335B] font-bold text-sm">
                                             <AlertTriangle size={17} />
-                                            {t.wizard_conflicts_heading} ({selectedConflicts.length})
+                                            {t.wizard_conflicts_heading} ({totalCombinedConflicts})
                                         </div>
                                     </div>
                                     <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
@@ -1042,6 +1376,29 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                                 </button>
                                             </div>
                                         ))}
+                                        {isPreserveQuotasActive && includedSeriesAppts.flatMap(member => {
+                                            const sched = seriesMemberSchedules.get(member.id);
+                                            if (!sched) return [];
+                                            return sched.otherDayConflicts.map(c => (
+                                                <div key={`${member.id}-${c.dateStr}`} className="bg-white border border-[#D1335B]/30 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                                        <span className="font-bold text-[#D1335B] whitespace-nowrap">{formatChipDate(c.dateStr)}</span>
+                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold whitespace-nowrap">
+                                                            {member.title || t.new_lesson}
+                                                        </span>
+                                                        <span className="text-[#53657D] truncate">
+                                                            {t.overlaps_with}{' '}
+                                                            <strong className="text-[#374355]">
+                                                                {c.conflicts.map(o => {
+                                                                    const oEff = Logic.getEffectiveTime(o, Logic.parseLocalDate(c.dateStr).getDay(), c.dateStr);
+                                                                    return `${o.title || t.new_lesson} (${Logic.formatTime(oEff.startHour, oEff.startMinute)})`;
+                                                                }).join(', ')}
+                                                            </strong>
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            ));
+                                        })}
                                     </div>
                                 </div>
                             ) : (
@@ -1141,7 +1498,7 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                 <ChevronLeft size={16} /> {t.wizard_back_btn}
                             </button>
                             <div className="flex flex-wrap gap-2">
-                                {selectedConflicts.length > 0 && (
+                                {totalCombinedConflicts > 0 && (
                                     <button
                                         onClick={() => handleApply(true)}
                                         className="px-4 py-2 bg-[#D1335B] text-white rounded-lg text-sm font-bold hover:bg-[#D1335B]/90 flex items-center gap-1.5 shadow-sm"
@@ -1153,7 +1510,10 @@ export const SchedulingWizardModal: React.FC<Props> = ({
                                     onClick={() => handleApply(false)}
                                     className="px-5 py-2 bg-[#0081D5] text-white rounded-lg text-sm font-bold hover:bg-[#0081D5]/90 flex items-center gap-1.5 shadow-sm"
                                 >
-                                    <CheckCircle2 size={16} /> {t.wizard_apply_btn} ({selectedDates.size})
+                                    <CheckCircle2 size={16} />{' '}
+                                    {isPreserveQuotasActive
+                                        ? `${t.wizard_apply_btn} (${includedSeriesAppts.length})`
+                                        : `${t.wizard_apply_btn} (${selectedDates.size})`}
                                 </button>
                             </div>
                         </>

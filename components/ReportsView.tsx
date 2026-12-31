@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Appointment, PersonalHolidays, CalendarEvent, CalendarEventCategory, ClientProfile, Language } from '../types';
 import { Logic } from '../utils/helpers';
 import { CONSTANTS } from '../constants';
@@ -32,7 +32,11 @@ import {
     Tag,
     Plane,
     Sparkles,
-    Building2
+    Building2,
+    SlidersHorizontal,
+    MoreHorizontal,
+    ArrowUpDown,
+    RotateCcw
 } from 'lucide-react';
 
 interface Props {
@@ -108,6 +112,34 @@ export const ReportsView: React.FC<Props> = ({
     const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+    const [openMenuRowId, setOpenMenuRowId] = useState<string | null>(null);
+    const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+    const filtersRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!isFiltersOpen && !openMenuRowId) return;
+        const onDown = (e: MouseEvent) => {
+            const target = e.target as Node;
+            if (isFiltersOpen && !filtersRef.current?.contains(target)) {
+                setIsFiltersOpen(false);
+            }
+            if (openMenuRowId && !(target as HTMLElement)?.closest?.('[data-row-menu]')) {
+                setOpenMenuRowId(null);
+            }
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setIsFiltersOpen(false);
+                setOpenMenuRowId(null);
+            }
+        };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, [isFiltersOpen, openMenuRowId]);
 
     // Holidays state
     const yearMinDate = `${academicYearStart}-04-01`;
@@ -602,143 +634,240 @@ export const ReportsView: React.FC<Props> = ({
             ? `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
             : d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 
+    const reportsSecondaryFilterCount =
+        (filterTag !== 'all' ? 1 : 0) +
+        (filterClient !== 'all' ? 1 : 0);
+
     return (
-        <div className="flex-1 min-h-0 p-3 sm:p-5 lg:p-8 bg-[#EBEFF3] overflow-y-auto">
+        <div className="flex-1 min-h-0 p-3 sm:p-5 lg:p-6 bg-slate-50 overflow-y-auto">
             <div className="max-w-[1600px] mx-auto pb-20">
-                {/* Header & Mode Switcher */}
-                <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-4 lg:mb-6 no-print gap-2.5 lg:gap-4">
-                    <div>
-                        <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-[#374355]">{t.data_reports}</h2>
-                        <div className="text-xs sm:text-sm text-[#8393A7]">
-                            {Logic.formatAcademicYearHeader(academicYearStart, lang)} • {appointments.length} {t.active_classes} • {Object.keys(personalHolidays).length} {t.pers_holiday}
+                {/* Two-Row Page Header */}
+                <div className="mb-5 no-print space-y-4">
+                    {/* Row 1: Title + neutral summary pills | Primary Actions */}
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                        <div>
+                            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">{t.data_reports}</h2>
+                            <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                                <span className="text-xs text-slate-500">
+                                    {Logic.formatAcademicYearHeader(academicYearStart, lang)}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-700 text-[11px] font-medium tabular-nums">
+                                    {appointments.length} {t.active_classes}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-700 text-[11px] font-medium tabular-nums">
+                                    {clients.length} {t.clients_tab}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-700 text-[11px] font-medium tabular-nums">
+                                    {Object.keys(personalHolidays).length + events.length} {t.holidays_events_tab}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                            <button
+                                type="button"
+                                onClick={onAddClass}
+                                className="px-3.5 py-2 bg-[#0081D5] text-white rounded-lg text-xs font-semibold shadow-sm hover:bg-[#0070ba] flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            >
+                                <Plus size={14} strokeWidth={2.5} /> {t.add_class}
+                            </button>
+                            {onOpenWizard && (
+                                <button
+                                    type="button"
+                                    onClick={onOpenWizard}
+                                    className="px-3.5 py-2 bg-white text-slate-700 border border-slate-200 rounded-lg text-xs font-medium hover:bg-slate-50 hover:border-slate-300 flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                                >
+                                    <Wand2 size={14} className="text-slate-500" /> {t.scheduling_wizard}
+                                </button>
+                            )}
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 lg:gap-3 w-full lg:w-auto">
-                        {/* Tab Switcher */}
-                        <div className="bg-white border border-[#ADB9C9] p-0.5 sm:p-1 rounded-lg flex shadow-sm w-full sm:w-auto">
-                            <button
-                                onClick={() => setActiveTab('classes')}
-                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${activeTab === 'classes' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
-                            >
-                                <BookOpen size={14} /> {t.classes_tab} ({appointments.length})
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('clients')}
-                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${activeTab === 'clients' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
-                            >
-                                <Building2 size={14} /> {t.clients_tab} ({clients.length})
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('holidays')}
-                                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${activeTab === 'holidays' ? 'bg-[#0081D5] text-white shadow-sm' : 'text-[#53657D] hover:bg-[#EBEFF3]'}`}
-                            >
-                                <CalendarOff size={14} /> {t.holidays_events_tab} ({Object.keys(personalHolidays).length + events.length})
-                            </button>
-                        </div>
+                    {/* Row 2: Underline Tabs */}
+                    <div className="border-b border-slate-200 flex items-center gap-6 overflow-x-auto">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('classes')}
+                            className={`flex items-center gap-1.5 pb-2.5 px-1 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 tabular-nums ${activeTab === 'classes' ? 'border-[#0081D5] text-[#0081D5] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+                        >
+                            <BookOpen size={14} /> {t.classes_tab} ({appointments.length})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('clients')}
+                            className={`flex items-center gap-1.5 pb-2.5 px-1 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 tabular-nums ${activeTab === 'clients' ? 'border-[#0081D5] text-[#0081D5] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+                        >
+                            <Building2 size={14} /> {t.clients_tab} ({clients.length})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('holidays')}
+                            className={`flex items-center gap-1.5 pb-2.5 px-1 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 tabular-nums ${activeTab === 'holidays' ? 'border-[#0081D5] text-[#0081D5] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+                        >
+                            <CalendarOff size={14} /> {t.holidays_events_tab} ({Object.keys(personalHolidays).length + events.length})
+                        </button>
+                    </div>
 
-                        {activeTab === 'classes' && (
-                            <>
-                                <select
-                                    value={filterDay}
-                                    onChange={(e) => setFilterDay(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                                    className="hidden md:block px-3 py-2 border border-[#ADB9C9] rounded-lg bg-white text-xs lg:text-sm font-medium text-[#374355] shadow-sm focus:ring-2 focus:ring-[#0081D5] outline-none"
-                                >
-                                    <option value="all">{t.all_days}</option>
-                                    {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map((dayName, idx) => (
-                                        <option key={idx} value={idx}>{dayName}</option>
-                                    ))}
-                                </select>
-
-                                <div className="hidden md:flex relative items-center">
-                                    <Tag size={14} className="absolute left-3 text-[#A939B9] pointer-events-none" />
-                                    <select
-                                        value={filterTag}
-                                        onChange={(e) => setFilterTag(e.target.value)}
-                                        aria-label={t.all_tags}
-                                        className={`pl-8 pr-3 py-2 border rounded-lg text-xs lg:text-sm font-medium shadow-sm focus:ring-2 focus:ring-[#A939B9] outline-none cursor-pointer ${filterTag !== 'all' ? 'bg-[#A939B9]/10 border-[#A939B9] text-[#A939B9]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
-                                    >
-                                        <option value="all">{t.all_tags}</option>
-                                        {tagOptions.values.map(tag => (
-                                            <option key={tag} value={tag}>{tag}</option>
-                                        ))}
-                                        {tagOptions.hasEmpty && (
-                                            <option value="__none__">{t.no_tag}</option>
-                                        )}
-                                    </select>
-                                </div>
-
-                                {clients.length > 0 && (
-                                    <div className="hidden lg:flex relative items-center">
-                                        <Building2 size={14} className="absolute left-3 text-[#0D9488] pointer-events-none" />
-                                        <select
-                                            value={filterClient}
-                                            onChange={(e) => setFilterClient(e.target.value)}
-                                            aria-label={t.client_all_filter}
-                                            className={`pl-8 pr-3 py-2 border rounded-lg text-xs lg:text-sm font-medium shadow-sm focus:ring-2 focus:ring-[#0D9488] outline-none cursor-pointer ${filterClient !== 'all' ? 'bg-[#0D9488]/10 border-[#0D9488] text-[#0D9488]' : 'bg-white border-[#ADB9C9] text-[#374355]'}`}
-                                        >
-                                            <option value="all">{t.client_all_filter}</option>
-                                            {clients.map(c => (
-                                                <option key={c.id} value={c.id}>{c.name}</option>
-                                            ))}
-                                            <option value="__none__">{t.client_unassigned_label}</option>
-                                        </select>
-                                    </div>
-                                )}
-
-                                <div className="relative flex-1 sm:flex-none">
-                                    <Search className="absolute left-2.5 sm:left-3 top-1/2 transform -translate-y-1/2 text-[#ADB9C9]" size={15} />
-                                    <input
-                                        type="text"
-                                        placeholder={t.filter_placeholder}
-                                        value={filterText}
-                                        onChange={(e) => setFilterText(e.target.value)}
-                                        className="pl-8 sm:pl-9 pr-3 py-1.5 sm:py-2 border border-[#ADB9C9] rounded-lg shadow-sm focus:ring-2 focus:ring-[#0081D5] focus:outline-none w-full sm:w-48 lg:w-56 bg-white text-xs sm:text-sm"
-                                    />
-                                </div>
-
-                                {onOpenWizard && (
+                    {/* Streamlined Filter Row (Classes Tab) */}
+                    {activeTab === 'classes' && (
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <div className="relative flex-1 min-w-[200px] max-w-md">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                                <input
+                                    type="text"
+                                    placeholder={t.filter_placeholder}
+                                    value={filterText}
+                                    onChange={(e) => setFilterText(e.target.value)}
+                                    className="w-full pl-9 pr-8 py-2 border border-slate-200 rounded-lg bg-white text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#0081D5] focus:ring-2 focus:ring-[#0081D5]/20 outline-none"
+                                />
+                                {filterText && (
                                     <button
-                                        onClick={onOpenWizard}
-                                        className="hidden md:flex px-3.5 py-2 bg-[#0081D5]/10 text-[#0081D5] border border-[#0081D5]/30 rounded-lg text-xs lg:text-sm font-bold shadow-sm hover:bg-[#0081D5]/20 items-center gap-1.5 whitespace-nowrap"
+                                        type="button"
+                                        onClick={() => setFilterText('')}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                                     >
-                                        <Wand2 size={15} /> {t.scheduling_wizard}
+                                        <X size={13} />
                                     </button>
                                 )}
+                            </div>
 
+                            <select
+                                value={filterDay}
+                                onChange={(e) => setFilterDay(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                                className={`px-3 py-2 border rounded-lg text-xs font-medium outline-none cursor-pointer focus:border-[#0081D5] ${filterDay !== 'all' ? 'bg-[#0081D5]/5 border-[#0081D5]/40 text-[#0081D5]' : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'}`}
+                            >
+                                <option value="all">{t.all_days}</option>
+                                {(lang === 'ja' ? CONSTANTS.DAYS_JP : CONSTANTS.DAYS).map((dayName, idx) => (
+                                    <option key={idx} value={idx}>{dayName}</option>
+                                ))}
+                            </select>
+
+                            {/* Consolidated Filters (N) Popover */}
+                            <div className="relative" ref={filtersRef}>
                                 <button
-                                    onClick={onAddClass}
-                                    className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#0081D5] text-white rounded-lg text-xs sm:text-sm font-bold shadow-sm hover:bg-[#0081D5]/90 flex items-center gap-1.5 whitespace-nowrap"
+                                    type="button"
+                                    onClick={() => setIsFiltersOpen(v => !v)}
+                                    className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                                        reportsSecondaryFilterCount > 0 || isFiltersOpen
+                                            ? 'border-[#0081D5]/40 bg-[#0081D5]/5 text-[#0081D5]'
+                                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                    }`}
                                 >
-                                    <Plus size={15} /> {t.add_class}
+                                    <SlidersHorizontal size={13} />
+                                    <span>{lang === 'ja' ? 'フィルター' : 'Filters'}</span>
+                                    {reportsSecondaryFilterCount > 0 && (
+                                        <span className="px-1.5 rounded-full bg-[#0081D5] text-white text-[10px] font-bold tabular-nums leading-4">
+                                            {reportsSecondaryFilterCount}
+                                        </span>
+                                    )}
                                 </button>
-                            </>
-                        )}
-                    </div>
+
+                                {isFiltersOpen && (
+                                    <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-72 bg-white rounded-xl shadow-lg border border-slate-200 p-4 z-30 space-y-3.5 text-xs">
+                                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                                            <span className="font-semibold text-slate-900">{lang === 'ja' ? 'フィルター' : 'Secondary Filters'}</span>
+                                            {reportsSecondaryFilterCount > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => { setFilterTag('all'); setFilterClient('all'); }}
+                                                    className="text-[11px] font-medium text-rose-600 hover:underline flex items-center gap-1"
+                                                >
+                                                    <RotateCcw size={11} /> {t.clear_btn}
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        <div>
+                                            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 mb-1">
+                                                <Tag size={11} className="text-slate-400" /> {t.all_tags}
+                                            </label>
+                                            <select
+                                                value={filterTag}
+                                                onChange={(e) => setFilterTag(e.target.value)}
+                                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-[#0081D5]"
+                                            >
+                                                <option value="all">{t.all_tags}</option>
+                                                {tagOptions.values.map(tag => (
+                                                    <option key={tag} value={tag}>{tag}</option>
+                                                ))}
+                                                {tagOptions.hasEmpty && (
+                                                    <option value="__none__">{t.no_tag}</option>
+                                                )}
+                                            </select>
+                                        </div>
+
+                                        {clients.length > 0 && (
+                                            <div>
+                                                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 mb-1">
+                                                    <Building2 size={11} className="text-slate-400" /> {t.client_all_filter}
+                                                </label>
+                                                <select
+                                                    value={filterClient}
+                                                    onChange={(e) => setFilterClient(e.target.value)}
+                                                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-[#0081D5]"
+                                                >
+                                                    <option value="all">{t.client_all_filter}</option>
+                                                    {clients.map(c => (
+                                                        <option key={c.id} value={c.id}>{c.name}</option>
+                                                    ))}
+                                                    <option value="__none__">{t.client_unassigned_label}</option>
+                                                </select>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Sort Dropdown */}
+                            <div className="relative flex items-center">
+                                <ArrowUpDown size={13} className="absolute left-2.5 text-slate-400 pointer-events-none" />
+                                <select
+                                    value={sortConfig ? `${sortConfig.key}_${sortConfig.direction}` : 'default'}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (val === 'default') setSortConfig(null);
+                                        else {
+                                            const [key, dir] = val.split('_') as [SortKey, 'asc' | 'desc'];
+                                            setSortConfig({ key, direction: dir });
+                                        }
+                                    }}
+                                    aria-label="Sort classes"
+                                    className="pl-7 pr-3 py-2 border border-slate-200 rounded-lg bg-white text-xs font-medium text-slate-700 hover:border-slate-300 outline-none cursor-pointer focus:border-[#0081D5]"
+                                >
+                                    <option value="default">{lang === 'ja' ? '並び替え: デフォルト' : 'Sort: Default'}</option>
+                                    <option value="title_asc">{lang === 'ja' ? '名前 A–Z' : 'Title A–Z'}</option>
+                                    <option value="title_desc">{lang === 'ja' ? '名前 Z–A' : 'Title Z–A'}</option>
+                                    <option value="scheduled_desc">{lang === 'ja' ? '予定数 (多い順)' : 'Scheduled (High–Low)'}</option>
+                                    <option value="scheduled_asc">{lang === 'ja' ? '予定数 (少ない順)' : 'Scheduled (Low–High)'}</option>
+                                    <option value="studentCount_desc">{lang === 'ja' ? '生徒数 (多い順)' : 'Students (High–Low)'}</option>
+                                </select>
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* CLASSES TAB */}
                 {activeTab === 'classes' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
                         <div className="lg:col-span-3">
-                            <div className="bg-white rounded-xl shadow-sm border border-[#ADB9C9] overflow-hidden">
-                                <div className="p-5 border-b border-[#ADB9C9] flex justify-between items-center print-header">
+                            <div className="bg-white rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] border border-slate-200 overflow-hidden">
+                                <div className="px-5 py-4 border-b border-slate-100 flex justify-between items-center print-header">
                                     <div>
                                         <div className="font-brand font-medium text-[#0081D5] text-lg hidden print:block">Yearly Scheduler for Tutors</div>
-                                        <h1 className="text-xl font-bold text-[#374355]">{t.ann_overview}</h1>
-                                        <p className="text-xs text-[#8393A7]">{Logic.formatAcademicYearHeader(academicYearStart, lang)}</p>
+                                        <h1 className="text-base sm:text-lg font-semibold text-slate-900">{t.ann_overview}</h1>
+                                        <p className="text-xs text-slate-500 mt-0.5">{Logic.formatAcademicYearHeader(academicYearStart, lang)}</p>
                                     </div>
                                     <div className="hidden print:block text-right">
-                                        <div className="text-2xl font-bold text-[#374355]">{totals.lessons}</div>
-                                        <div className="text-xs text-[#8393A7]">{t.lessons}</div>
+                                        <div className="text-2xl font-bold text-slate-900 tabular-nums">{totals.lessons}</div>
+                                        <div className="text-xs text-slate-500">{t.lessons}</div>
                                     </div>
                                 </div>
 
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-sm">
-                                        <thead className="bg-[#EBEFF3] text-[#53657D] font-bold uppercase tracking-wider border-b border-[#ADB9C9] text-xs">
+                                        <thead className="bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider border-b border-slate-200 text-[11px]">
                                             <tr>
-                                                <th className="px-4 py-3.5 w-10 text-center no-print">
+                                                <th className="px-4 py-3 w-10 text-center no-print">
                                                     <input
                                                         type="checkbox"
                                                         checked={selectedIds.size === data.length && data.length > 0}
@@ -747,60 +876,58 @@ export const ReportsView: React.FC<Props> = ({
                                                             else setSelectedIds(new Set(data.map(a => a.id)));
                                                             setConfirmBulkDelete(false);
                                                         }}
-                                                        className="rounded border-[#ADB9C9] text-[#0081D5] focus:ring-[#0081D5]"
+                                                        className="rounded border-slate-300 text-[#0081D5] focus:ring-[#0081D5]"
                                                     />
                                                 </th>
-                                                <th className="px-5 py-3.5 cursor-pointer hover:bg-[#C9D3DF] group transition-colors" onClick={() => handleSort('title')}>
+                                                <th className="px-4 py-3 cursor-pointer hover:text-slate-800 group transition-colors" onClick={() => handleSort('title')}>
                                                     <div className="flex items-center">{t.class_title} <SortIcon columnKey="title" /></div>
                                                 </th>
-                                                <th className="px-4 py-3.5 cursor-pointer hover:bg-[#C9D3DF] group transition-colors" onClick={() => handleSort('tags')}>
+                                                <th className="px-4 py-3 cursor-pointer hover:text-slate-800 group transition-colors" onClick={() => handleSort('tags')}>
                                                     <div className="flex items-center">{t.tags_label} <SortIcon columnKey="tags" /></div>
                                                 </th>
-                                                <th className="px-5 py-3.5 text-[#53657D]">{t.schedule}</th>
-                                                <th className="px-4 py-3.5 text-center cursor-pointer hover:bg-[#C9D3DF] group transition-colors" onClick={() => handleSort('studentCount')}>
+                                                <th className="px-4 py-3">{t.schedule}</th>
+                                                <th className="px-3 py-3 text-center cursor-pointer hover:text-slate-800 group transition-colors" onClick={() => handleSort('studentCount')}>
                                                     <div className="flex items-center justify-center">{t.students} <SortIcon columnKey="studentCount" /></div>
                                                 </th>
-                                                <th className="px-4 py-3.5 text-center cursor-pointer hover:bg-[#C9D3DF] group transition-colors" onClick={() => handleSort('targetLessons')}>
-                                                    <div className="flex items-center justify-center">{t.target} <SortIcon columnKey="targetLessons" /></div>
+                                                <th className="px-3 py-3 text-center cursor-pointer hover:text-slate-800 group transition-colors whitespace-nowrap" onClick={() => handleSort('scheduled')}>
+                                                    <div className="flex items-center justify-center">{t.target} / {t.sched} <SortIcon columnKey="scheduled" /></div>
                                                 </th>
-                                                <th className="px-4 py-3.5 text-center cursor-pointer hover:bg-[#C9D3DF] group transition-colors" onClick={() => handleSort('scheduled')}>
-                                                    <div className="flex items-center justify-center">{t.sched} <SortIcon columnKey="scheduled" /></div>
-                                                </th>
-                                                <th className="px-5 py-3.5 text-center no-print">{t.actions}</th>
+                                                <th className="px-4 py-3 text-right no-print">{t.actions}</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="divide-y divide-[#EBEFF3]">
+                                        <tbody className="divide-y divide-slate-100">
                                             {data.map(row => {
                                                 const dayLabels = (row.daysOfWeek || [])
                                                     .map(d => (lang === 'ja' ? CONSTANTS.DAYS_JP[d] : CONSTANTS.DAYS[d]))
                                                     .join(', ');
                                                 const isConfirming = confirmDeleteId === row.id;
+                                                const isMet = row.scheduled === row.targetLessons;
+                                                const isOver = row.scheduled > row.targetLessons;
 
                                                 return (
                                                     <React.Fragment key={row.id}>
-                                                        <tr className={`hover:bg-[#EBEFF3]/50 print-break-inside-avoid ${selectedIds.has(row.id) ? 'bg-[#0081D5]/10' : ''}`}>
-                                                            <td className="px-4 py-3.5 text-center no-print">
+                                                        <tr className={`hover:bg-slate-50/80 transition-colors print-break-inside-avoid ${selectedIds.has(row.id) ? 'bg-[#0081D5]/[0.04]' : ''}`}>
+                                                            <td className="px-4 py-3 text-center no-print">
                                                                 <input
                                                                     type="checkbox"
                                                                     checked={selectedIds.has(row.id)}
                                                                     onChange={() => toggleSelection(row.id)}
-                                                                    className="rounded border-[#ADB9C9] text-[#0081D5] focus:ring-[#0081D5]"
+                                                                    className="rounded border-slate-300 text-[#0081D5] focus:ring-[#0081D5]"
                                                                 />
                                                             </td>
-                                                            <td className="px-5 py-3.5 cursor-pointer" onClick={() => toggleRow(row.id)}>
+                                                            <td className="px-4 py-3 cursor-pointer" onClick={() => toggleRow(row.id)}>
                                                                 <div className="flex items-center gap-2">
-                                                                    <div className={`transition-transform duration-200 ${expandedRowId === row.id ? 'rotate-90' : ''} text-[#ADB9C9]`}>
+                                                                    <div className={`transition-transform duration-200 ${expandedRowId === row.id ? 'rotate-90' : ''} text-slate-300`}>
                                                                         <ChevronRight size={14} />
                                                                     </div>
                                                                     <div>
-                                                                        <div className="font-bold text-[#0081D5] hover:text-[#0081D5]/80 text-sm">{row.title || t.new_lesson}</div>
+                                                                        <div className="font-semibold text-slate-900 hover:text-[#0081D5] text-sm transition-colors">{row.title || t.new_lesson}</div>
                                                                         <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                                                                            {row.location && <span className="text-xs text-[#8393A7]">{row.location}</span>}
+                                                                            {row.location && <span className="text-xs text-slate-500">{row.location}</span>}
                                                                             {row.clientId && clientMap.get(row.clientId) && (() => {
                                                                                 const cl = clientMap.get(row.clientId)!;
-                                                                                const isInHouse = cl.type === 'in_house';
                                                                                 return (
-                                                                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${isInHouse ? 'bg-[#0081D5]/10 text-[#0081D5]' : 'bg-[#0D9488]/10 text-[#0D9488]'}`}>
+                                                                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
                                                                                         <Building2 size={9} /> {cl.name}
                                                                                     </span>
                                                                                 );
@@ -809,7 +936,7 @@ export const ReportsView: React.FC<Props> = ({
                                                                     </div>
                                                                 </div>
                                                             </td>
-                                                            <td className="px-4 py-3.5">
+                                                            <td className="px-4 py-3">
                                                                 <div className="flex flex-wrap gap-1 max-w-[160px]">
                                                                     {row.tags && row.tags.length > 0 ? (
                                                                         row.tags.slice(0, 3).map(tag => (
@@ -820,39 +947,38 @@ export const ReportsView: React.FC<Props> = ({
                                                                                     e.stopPropagation();
                                                                                     setFilterTag(prev => prev === tag ? 'all' : tag);
                                                                                 }}
-                                                                                className="px-2 py-0.5 rounded bg-[#A939B9]/10 text-[#A939B9] hover:bg-[#A939B9]/20 text-[10px] font-bold transition-colors"
+                                                                                className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 hover:bg-slate-200/80 text-[10px] font-medium transition-colors"
                                                                             >
                                                                                 #{tag}
                                                                             </button>
                                                                         ))
                                                                     ) : (
-                                                                        <span className="text-[11px] text-[#C9D3DF]">—</span>
+                                                                        <span className="text-[11px] text-slate-300">—</span>
                                                                     )}
                                                                     {row.tags && row.tags.length > 3 && (
-                                                                        <span className="text-[10px] text-[#8393A7] font-bold self-center">
+                                                                        <span className="text-[10px] text-slate-400 font-medium self-center">
                                                                             +{row.tags.length - 3}
                                                                         </span>
                                                                     )}
                                                                 </div>
                                                             </td>
-                                                            <td className="px-5 py-3.5">
+                                                            <td className="px-4 py-3">
                                                                 <div className="flex flex-col">
-                                                                    <span className="text-xs font-bold text-[#53657D]">{dayLabels} • {row.frequency}</span>
-                                                                    <span className="text-xs text-[#8393A7]">{Logic.formatScheduleTimeSummary(row, lang)} ({row.durationMinutes}m)</span>
+                                                                    <span className="text-xs font-medium text-slate-800">{dayLabels} • {row.frequency}</span>
+                                                                    <span className="text-xs text-slate-500 tabular-nums">{Logic.formatScheduleTimeSummary(row, lang)} • {row.durationMinutes}m</span>
                                                                 </div>
                                                             </td>
-                                                            <td className="px-4 py-3.5 text-center">
-                                                                <span className="bg-[#EBEFF3] px-2.5 py-0.5 rounded-full text-xs font-bold text-[#53657D]">{row.studentCount}</span>
+                                                            <td className="px-3 py-3 text-center">
+                                                                <span className="bg-slate-100 px-2.5 py-0.5 rounded-full text-xs font-medium text-slate-600 tabular-nums">{row.studentCount}</span>
                                                             </td>
-                                                            <td className="px-4 py-3.5 text-center text-[#8393A7] font-medium">{row.targetLessons}</td>
-                                                            <td className="px-4 py-3.5 text-center">
-                                                                <span className={`px-2 py-0.5 rounded text-xs font-bold ${row.scheduled !== row.targetLessons ? 'bg-[#D1335B]/10 text-[#D1335B]' : 'bg-[#03BD5B]/10 text-[#03BD5B]'}`}>
-                                                                    {row.scheduled}
+                                                            <td className="px-3 py-3 text-center">
+                                                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold tabular-nums whitespace-nowrap ${isMet ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : isOver ? 'bg-rose-50 text-rose-700 border border-rose-200/70' : 'bg-amber-50 text-amber-700 border border-amber-200/70'}`}>
+                                                                    {row.scheduled} / {row.targetLessons}
                                                                 </span>
                                                             </td>
-                                                            <td className="px-4 py-3.5 text-center no-print">
+                                                            <td className="px-4 py-3 text-right no-print">
                                                                 {isConfirming ? (
-                                                                    <div className="flex items-center justify-center gap-1.5">
+                                                                    <div className="flex items-center justify-end gap-1.5">
                                                                         <button
                                                                             onClick={() => {
                                                                                 onDelete(row.id);
@@ -863,77 +989,93 @@ export const ReportsView: React.FC<Props> = ({
                                                                                     return next;
                                                                                 });
                                                                             }}
-                                                                            className="px-2 py-1 bg-[#D1335B] text-white rounded text-xs font-bold hover:bg-[#D1335B]/90"
+                                                                            className="px-2.5 py-1 bg-rose-600 text-white rounded-md text-xs font-semibold hover:bg-rose-700"
                                                                         >
                                                                             {t.confirm_btn}
                                                                         </button>
                                                                         <button
                                                                             onClick={() => setConfirmDeleteId(null)}
-                                                                            className="px-2 py-1 bg-[#EBEFF3] text-[#53657D] rounded text-xs font-bold hover:bg-[#C9D3DF]"
+                                                                            className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-medium hover:bg-slate-200"
                                                                         >
                                                                             {t.cancel_btn}
                                                                         </button>
                                                                     </div>
                                                                 ) : (
-                                                                    <div className="flex items-center justify-center gap-1">
+                                                                    <div className="relative inline-flex items-center justify-end gap-1.5" data-row-menu>
                                                                         <button
+                                                                            type="button"
                                                                             onClick={() => onEditClass(row)}
-                                                                            title={t.edit_class}
-                                                                            className="p-1.5 bg-[#0081D5]/10 hover:bg-[#0081D5]/20 text-[#0081D5] rounded transition-colors"
+                                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 text-slate-700 rounded-lg text-xs font-medium transition-colors"
                                                                         >
-                                                                            <Pencil size={14} />
+                                                                            <Pencil size={12} className="text-slate-500" />
+                                                                            <span>{lang === 'ja' ? '編集' : 'Edit'}</span>
                                                                         </button>
                                                                         <button
-                                                                            onClick={() => onDuplicateClass(row)}
-                                                                            title={t.duplicate_class}
-                                                                            className="p-1.5 bg-[#EBEFF3] hover:bg-[#C9D3DF] text-[#53657D] rounded transition-colors"
+                                                                            type="button"
+                                                                            onClick={() => setOpenMenuRowId(prev => prev === row.id ? null : row.id)}
+                                                                            aria-label={t.actions}
+                                                                            className={`p-1.5 bg-white border rounded-lg text-slate-600 transition-colors ${openMenuRowId === row.id ? 'border-[#0081D5]/40 bg-[#0081D5]/5 text-[#0081D5]' : 'border-slate-200 hover:bg-slate-50 hover:border-slate-300'}`}
                                                                         >
-                                                                            <Copy size={14} />
+                                                                            <MoreHorizontal size={14} />
                                                                         </button>
-                                                                        <button
-                                                                            onClick={(e) => handleRowLineCopy(e, row)}
-                                                                            title={t.copy_line}
-                                                                            className={`p-1.5 rounded transition-colors ${lineCopied === row.id ? 'bg-[#03BD5B] text-white' : 'bg-[#EBEFF3] text-[#53657D] hover:bg-[#C9D3DF]'}`}
-                                                                        >
-                                                                            {lineCopied === row.id ? <Check size={14} /> : <Smartphone size={14} />}
-                                                                        </button>
-                                                                        <button
-                                                                            onClick={(e) => handleRowICal(e, row)}
-                                                                            title={t.dl_ical}
-                                                                            className="p-1.5 bg-[#EBEFF3] hover:bg-[#C9D3DF] text-[#53657D] rounded transition-colors"
-                                                                        >
-                                                                            <Calendar size={14} />
-                                                                        </button>
-                                                                        <button
-                                                                            onClick={(e) => handleRowPrint(e, row)}
-                                                                            title={t.print_report}
-                                                                            className="p-1.5 bg-[#EBEFF3] hover:bg-[#C9D3DF] text-[#53657D] rounded transition-colors"
-                                                                        >
-                                                                            <Printer size={14} />
-                                                                        </button>
-                                                                        <button
-                                                                            onClick={() => setConfirmDeleteId(row.id)}
-                                                                            title={t.delete}
-                                                                            className="p-1.5 bg-[#D1335B]/10 hover:bg-[#D1335B]/20 text-[#D1335B] rounded transition-colors"
-                                                                        >
-                                                                            <Trash2 size={14} />
-                                                                        </button>
+
+                                                                        {openMenuRowId === row.id && (
+                                                                            <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-xl shadow-lg border border-slate-200 py-1 z-30 text-left text-xs">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => { setOpenMenuRowId(null); onDuplicateClass(row); }}
+                                                                                    className="w-full px-3 py-2 flex items-center gap-2 text-slate-700 hover:bg-slate-50"
+                                                                                >
+                                                                                    <Copy size={13} className="text-slate-400" /> {t.duplicate_class}
+                                                                                </button>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={(e) => { handleRowLineCopy(e, row); setOpenMenuRowId(null); }}
+                                                                                    className="w-full px-3 py-2 flex items-center gap-2 text-slate-700 hover:bg-slate-50"
+                                                                                >
+                                                                                    {lineCopied === row.id ? <Check size={13} className="text-emerald-600" /> : <Smartphone size={13} className="text-slate-400" />}
+                                                                                    <span>{t.copy_line}</span>
+                                                                                </button>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={(e) => { handleRowICal(e, row); setOpenMenuRowId(null); }}
+                                                                                    className="w-full px-3 py-2 flex items-center gap-2 text-slate-700 hover:bg-slate-50"
+                                                                                >
+                                                                                    <Calendar size={13} className="text-slate-400" /> {t.dl_ical}
+                                                                                </button>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={(e) => { handleRowPrint(e, row); setOpenMenuRowId(null); }}
+                                                                                    className="w-full px-3 py-2 flex items-center gap-2 text-slate-700 hover:bg-slate-50"
+                                                                                >
+                                                                                    <Printer size={13} className="text-slate-400" /> {t.print_report}
+                                                                                </button>
+                                                                                <div className="my-1 border-t border-slate-100" />
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => { setOpenMenuRowId(null); setConfirmDeleteId(row.id); }}
+                                                                                    className="w-full px-3 py-2 flex items-center gap-2 text-rose-600 hover:bg-rose-50"
+                                                                                >
+                                                                                    <Trash2 size={13} /> {t.delete}
+                                                                                </button>
+                                                                            </div>
+                                                                        )}
                                                                     </div>
                                                                 )}
                                                             </td>
                                                         </tr>
                                                         {expandedRowId === row.id && (
-                                                            <tr className="bg-[#0081D5]/5">
-                                                                <td colSpan={8} className="px-6 py-4 border-b border-[#0081D5]/20 shadow-inner">
+                                                            <tr className="bg-slate-50/70">
+                                                                <td colSpan={7} className="px-6 py-4 border-b border-slate-200">
                                                                     {row.tags && row.tags.length > 0 && (
                                                                         <div className="ml-6 mb-3 flex flex-wrap items-center gap-1.5">
-                                                                            <span className="font-bold text-[#A939B9] text-xs uppercase tracking-wide flex items-center gap-1 mr-1">
+                                                                            <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wide flex items-center gap-1 mr-1">
                                                                                 <Tag size={11} /> {t.tags_label}:
                                                                             </span>
                                                                             {row.tags.map(tag => (
                                                                                 <span
                                                                                     key={tag}
-                                                                                    className="bg-white border border-[#A939B9]/30 text-[#A939B9] px-2.5 py-0.5 rounded-full text-xs font-bold shadow-sm"
+                                                                                    className="bg-white border border-slate-200 text-slate-600 px-2 py-0.5 rounded text-xs font-medium"
                                                                                 >
                                                                                     #{tag}
                                                                                 </span>
@@ -942,53 +1084,53 @@ export const ReportsView: React.FC<Props> = ({
                                                                     )}
                                                                     <div className="ml-6 grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
                                                                         <div>
-                                                                            <div className="font-bold text-[#0081D5] text-xs uppercase tracking-wide mb-1.5">{t.roster}</div>
+                                                                            <div className="font-semibold text-slate-600 text-[11px] uppercase tracking-wide mb-1.5">{t.roster}</div>
                                                                             <div className="flex flex-wrap gap-1.5">
                                                                                 {row.roster && row.roster.length > 0 ? (
                                                                                     row.roster.map((student, idx) => (
-                                                                                        <div key={idx} className="bg-white border border-[#0081D5]/20 text-[#374355] px-2.5 py-0.5 rounded-full text-xs flex items-center gap-1 shadow-sm">
-                                                                                            <User size={11} className="text-[#0081D5]/70" /> {student}
+                                                                                        <div key={idx} className="bg-white border border-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full text-xs flex items-center gap-1">
+                                                                                            <User size={11} className="text-slate-400" /> {student}
                                                                                         </div>
                                                                                     ))
                                                                                 ) : (
-                                                                                    <span className="text-[#8393A7] italic text-xs">{t.no_students}</span>
+                                                                                    <span className="text-slate-400 italic text-xs">{t.no_students}</span>
                                                                                 )}
                                                                             </div>
                                                                         </div>
 
                                                                         <div>
-                                                                            <div className="font-bold text-[#53657D] text-xs uppercase tracking-wide mb-1.5">{t.materials}</div>
+                                                                            <div className="font-semibold text-slate-600 text-[11px] uppercase tracking-wide mb-1.5">{t.materials}</div>
                                                                             <div className="flex flex-wrap gap-1.5">
                                                                                 {row.textbooks && row.textbooks.length > 0 ? (
                                                                                     row.textbooks.map((book, idx) => (
-                                                                                        <div key={idx} className="bg-white border border-[#ADB9C9] text-[#374355] px-2.5 py-0.5 rounded-full text-xs flex items-center gap-1 shadow-sm">
-                                                                                            <Book size={11} className="text-[#9DBF15]" /> {book}
+                                                                                        <div key={idx} className="bg-white border border-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full text-xs flex items-center gap-1">
+                                                                                            <Book size={11} className="text-slate-400" /> {book}
                                                                                         </div>
                                                                                     ))
                                                                                 ) : (
-                                                                                    <span className="text-[#8393A7] italic text-xs">{t.no_materials}</span>
+                                                                                    <span className="text-slate-400 italic text-xs">{t.no_materials}</span>
                                                                                 )}
                                                                             </div>
                                                                         </div>
 
                                                                         <div className="flex flex-col gap-2 md:items-end">
-                                                                            <div className="text-xs text-[#53657D] md:text-right">
-                                                                                <div className="font-bold uppercase tracking-wide mb-1">{t.exceptions}</div>
-                                                                                <div className="flex flex-wrap gap-1.5 md:justify-end">
-                                                                                    <span className="bg-white border border-[#D1335B]/30 text-[#D1335B] px-2 py-0.5 rounded text-[11px] font-bold">
+                                                                            <div className="text-xs text-slate-600 md:text-right">
+                                                                                <div className="font-semibold uppercase tracking-wide text-[11px] mb-1">{t.exceptions}</div>
+                                                                                <div className="flex flex-wrap gap-1.5 md:justify-end tabular-nums">
+                                                                                    <span className="bg-white border border-rose-200 text-rose-700 px-2 py-0.5 rounded text-[11px] font-medium">
                                                                                         {row.excludedDates?.length || 0} {t.canceled_short}
                                                                                     </span>
-                                                                                    <span className="bg-white border border-[#03BD5B]/30 text-[#03BD5B] px-2 py-0.5 rounded text-[11px] font-bold">
+                                                                                    <span className="bg-white border border-emerald-200 text-emerald-700 px-2 py-0.5 rounded text-[11px] font-medium">
                                                                                         {row.additionalDates?.length || 0} {t.extra_short}
                                                                                     </span>
-                                                                                    <span className="bg-white border border-[#ADB9C9] text-[#53657D] px-2 py-0.5 rounded text-[11px] font-bold">
+                                                                                    <span className="bg-white border border-slate-200 text-slate-600 px-2 py-0.5 rounded text-[11px] font-medium">
                                                                                         {row.substituteDates?.length || 0} {t.sub_short}
                                                                                     </span>
                                                                                 </div>
                                                                             </div>
                                                                             <button
                                                                                 onClick={() => onEditClass(row)}
-                                                                                className="px-3 py-1.5 bg-[#0081D5] text-white rounded-lg text-xs font-bold hover:bg-[#0081D5]/90 flex items-center gap-1.5"
+                                                                                className="px-3 py-1.5 bg-[#0081D5] text-white rounded-lg text-xs font-semibold hover:bg-[#0070ba] flex items-center gap-1.5"
                                                                             >
                                                                                 <Pencil size={12} /> {t.edit_lesson}
                                                                             </button>
@@ -1004,11 +1146,11 @@ export const ReportsView: React.FC<Props> = ({
                                     </table>
                                 </div>
                                 {data.length === 0 && (
-                                    <div className="p-10 text-center text-[#8393A7] space-y-3">
+                                    <div className="p-10 text-center text-slate-400 space-y-3 text-sm">
                                         <div>{filterText || filterDay !== 'all' || filterTag !== 'all' ? `${t.no_results} "${filterText || filterTag}".` : `${t.empty_year_title} ${yearLabel}`}</div>
                                         <button
                                             onClick={onAddClass}
-                                            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0081D5] text-white rounded-lg text-xs font-bold hover:bg-[#0081D5]/90"
+                                            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0081D5] text-white rounded-lg text-xs font-semibold hover:bg-[#0070ba]"
                                         >
                                             <Plus size={14} /> {t.add_class}
                                         </button>
@@ -1017,45 +1159,61 @@ export const ReportsView: React.FC<Props> = ({
                             </div>
                         </div>
 
-                        {/* Right Column: Schedule Summary & Export Actions */}
-                        <div className="space-y-6 no-print">
-                            <div className="bg-white p-6 rounded-xl shadow-sm border border-[#ADB9C9]">
-                                <h3 className="font-bold text-[#8393A7] uppercase text-xs tracking-wider mb-4">{t.active_classes}</h3>
-                                <div className="flex items-center gap-3">
-                                    <div className="p-3 bg-[#0081D5]/10 text-[#0081D5] rounded-lg">
-                                        <BookOpen size={24} />
-                                    </div>
-                                    <div className="text-3xl font-extrabold text-[#374355]">{totals.classes}</div>
+                        {/* Right Column: Unified White KPI Cards & Export Actions */}
+                        <div className="space-y-4 no-print">
+                            <div className="bg-white p-5 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] border border-slate-200">
+                                <div className="flex items-center justify-between mb-3">
+                                    <h3 className="font-medium text-slate-500 text-xs">{t.active_classes}</h3>
+                                    <Calendar size={15} className="text-slate-400" />
                                 </div>
-                                <p className="text-xs text-[#8393A7] mt-2">{Logic.formatAcademicYearHeader(academicYearStart, lang)}</p>
+                                <div className="text-3xl font-bold text-slate-900 tabular-nums">{totals.classes}</div>
+                                <p className="text-xs text-slate-400 mt-1">{Logic.formatAcademicYearHeader(academicYearStart, lang)}</p>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="bg-white p-5 rounded-xl shadow-sm border border-[#ADB9C9]">
-                                    <div className="text-[#0081D5] mb-2"><Users size={20} /></div>
-                                    <div className="text-2xl font-bold text-[#374355]">{totals.students}</div>
-                                    <div className="text-xs text-[#8393A7] font-medium uppercase">{t.students}</div>
+                            <div className="bg-white p-5 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] border border-slate-200">
+                                <div className="flex items-center justify-between mb-3">
+                                    <h3 className="font-medium text-slate-500 text-xs">{t.students}</h3>
+                                    <Users size={15} className="text-slate-400" />
                                 </div>
-                                <div className="bg-white p-5 rounded-xl shadow-sm border border-[#ADB9C9]">
-                                    <div className="text-[#A939B9] mb-2"><Calendar size={20} /></div>
-                                    <div className="text-2xl font-bold text-[#374355]">{totals.lessons}</div>
-                                    <div className="text-xs text-[#8393A7] font-medium uppercase">{t.lessons}</div>
-                                </div>
+                                <div className="text-3xl font-bold text-slate-900 tabular-nums">{totals.students}</div>
+                                <p className="text-xs text-slate-400 mt-1">{lang === 'ja' ? '登録生徒数' : 'Registered students'}</p>
                             </div>
 
-                            <div className="bg-[#374355] rounded-xl p-6 text-white shadow-lg">
-                                <h3 className="font-bold mb-4">{t.export_actions}</h3>
-                                <div className="space-y-3">
-                                    <button onClick={handleICalAll} className="w-full bg-[#0081D5] hover:bg-[#0081D5]/90 text-white px-4 py-3 rounded-lg flex items-center justify-between transition-colors">
-                                        <span className="flex items-center gap-2 font-medium"><Calendar size={16} /> {t.dl_ical}</span>
-                                        <Download size={14} className="opacity-50" />
+                            <div className="bg-white p-5 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] border border-slate-200">
+                                <div className="flex items-center justify-between mb-3">
+                                    <h3 className="font-medium text-slate-500 text-xs">{t.lessons}</h3>
+                                    <Check size={15} className="text-slate-400" />
+                                </div>
+                                <div className="text-3xl font-bold text-slate-900 tabular-nums">{totals.lessons}</div>
+                                <p className="text-xs text-slate-400 mt-1">{lang === 'ja' ? '年間予定レッスン数' : 'Annual lesson count'}</p>
+                            </div>
+
+                            {/* Unified White Export & Actions Card */}
+                            <div className="bg-white rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] border border-slate-200">
+                                <h3 className="font-semibold text-sm text-slate-900 mb-3.5">{t.export_actions}</h3>
+                                <div className="space-y-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={handleICalAll}
+                                        className="w-full bg-white hover:bg-[#0081D5]/5 text-[#0081D5] border border-[#0081D5]/40 hover:border-[#0081D5] px-3.5 py-2.5 rounded-lg flex items-center justify-between text-xs font-semibold transition-colors"
+                                    >
+                                        <span className="flex items-center gap-2"><Calendar size={14} /> {t.dl_ical}</span>
+                                        <Download size={13} className="opacity-70" />
                                     </button>
-                                    <button onClick={handleGlobalLineCopy} className="w-full bg-[#03BD5B] hover:bg-[#03BD5B]/90 text-white px-4 py-3 rounded-lg flex items-center justify-between transition-colors">
-                                        <span className="flex items-center gap-2 font-medium"><Smartphone size={16} /> {globalLineCopied ? t.copied : t.copy_line}</span>
-                                        {globalLineCopied && <Check size={14} />}
+                                    <button
+                                        type="button"
+                                        onClick={handleGlobalLineCopy}
+                                        className="w-full bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 hover:border-emerald-400 px-3.5 py-2.5 rounded-lg flex items-center justify-between text-xs font-semibold transition-colors"
+                                    >
+                                        <span className="flex items-center gap-2"><Smartphone size={14} /> {globalLineCopied ? t.copied : t.copy_line}</span>
+                                        {globalLineCopied && <Check size={13} />}
                                     </button>
-                                    <button onClick={handleExportCSV} className="w-full bg-[#53657D] hover:bg-[#3D4D65] text-white px-4 py-3 rounded-lg flex items-center justify-between transition-colors">
-                                        <span className="flex items-center gap-2 font-medium"><FileText size={16} /> {t.export_csv}</span>
+                                    <button
+                                        type="button"
+                                        onClick={handleExportCSV}
+                                        className="w-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 hover:border-slate-300 px-3.5 py-2.5 rounded-lg flex items-center justify-between text-xs font-semibold transition-colors"
+                                    >
+                                        <span className="flex items-center gap-2"><FileText size={14} className="text-slate-500" /> {t.export_csv}</span>
                                     </button>
                                 </div>
                             </div>

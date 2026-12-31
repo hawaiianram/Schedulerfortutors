@@ -47,8 +47,8 @@ export const WeeksOfMonthPicker: React.FC<Props> = ({
     return (
         <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
             <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-bold text-[#8393A7]">{t.weeks_of_month_label}</label>
-                <span className="text-[11px] font-bold text-[#0081D5] whitespace-nowrap">{countLabel}</span>
+                <label className="text-xs font-semibold text-slate-700">{t.weeks_of_month_label}</label>
+                <span className="text-[11px] font-medium text-[#0081D5] whitespace-nowrap">{countLabel}</span>
             </div>
 
             {/* Interactive 1st..5th week pills */}
@@ -61,12 +61,10 @@ export const WeeksOfMonthPicker: React.FC<Props> = ({
                             type="button"
                             onClick={() => toggleWeek(wk)}
                             aria-pressed={active}
-                            className={`py-1.5 px-1 rounded-lg border text-xs font-bold transition-all ${
+                            className={`py-1.5 px-1 rounded-lg border text-xs font-semibold transition-all ${
                                 active
-                                    ? wk === 5
-                                        ? 'bg-teal-600 border-teal-600 text-white shadow-sm'
-                                        : 'bg-[#0081D5] border-[#0081D5] text-white shadow-sm'
-                                    : 'bg-white border-[#C9D3DF] text-[#53657D] hover:border-[#0081D5] hover:bg-[#0081D5]/5'
+                                    ? 'bg-[#0081D5]/10 border-[#0081D5] text-[#0081D5]'
+                                    : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50'
                             }`}
                         >
                             {weekLabels[idx]}
@@ -76,7 +74,7 @@ export const WeeksOfMonthPicker: React.FC<Props> = ({
             </div>
 
             {/* Quick presets */}
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
                 {PRESETS.map(p => {
                     const key = p.weeks.join(',');
                     const isExact = currentKey === key;
@@ -85,10 +83,10 @@ export const WeeksOfMonthPicker: React.FC<Props> = ({
                             key={key}
                             type="button"
                             onClick={() => onChange([...p.weeks])}
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors ${
                                 isExact
-                                    ? 'bg-[#374355] border-[#374355] text-white'
-                                    : 'bg-[#EBEFF3]/70 border-[#C9D3DF] text-[#53657D] hover:bg-[#EBEFF3] hover:text-[#374355]'
+                                    ? 'bg-slate-800 border-slate-800 text-white'
+                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                             }`}
                         >
                             {t[p.key]}
@@ -98,7 +96,7 @@ export const WeeksOfMonthPicker: React.FC<Props> = ({
             </div>
 
             {showOverrideHint && (
-                <p className="text-[10px] text-[#8393A7]">{t.week_custom_override_hint}</p>
+                <p className="text-[10px] text-slate-400">{t.week_custom_override_hint}</p>
             )}
         </div>
     );

@@ -190,6 +190,17 @@ export interface AutoScheduleResult {
     };
 }
 
+export interface SeriesMemberScheduleResult {
+    memberId: string;
+    targetLessons: number;
+    selectedDates: string[];
+    sharedDates: string[];
+    otherDayDates: string[];
+    otherDayConflicts: AutoScheduleCandidate[];
+    shortfall: number;
+    overage: number;
+}
+
 export interface WeekInfo {
     weekNumber: number; // 1-based index within the academic year
     startDate: Date;    // Sunday of this week

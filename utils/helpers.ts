@@ -13,6 +13,7 @@ import {
     Language,
     AutoScheduleParams,
     AutoScheduleCandidate,
+    SeriesMemberScheduleResult,
     AutoScheduleResult,
     WeekInfo,
     CalendarEvent,
@@ -1935,6 +1936,181 @@ export const Logic = {
                 availablePreferredTotal: preferredFree.length + preferredConflict.length,
                 availableExtraFree: extraFree.length
             }
+        };
+    },
+
+    computeSeriesSharedPoolTarget: (
+        members: Appointment[],
+        targetsByMemberId: Record<string, number>,
+        sharedDaysOfWeek: number[]
+    ): number => {
+        if (members.length === 0) return 0;
+        const sharedSet = new Set(sharedDaysOfWeek);
+        let maxNeeded = 0;
+
+        members.forEach(m => {
+            const target = Math.max(0, targetsByMemberId[m.id] ?? m.targetLessons ?? 0);
+            const memberDays = Array.from(new Set(m.daysOfWeek || []));
+            if (memberDays.length === 0) return;
+            const sharedMemberDays = memberDays.filter(d => sharedSet.has(d));
+            if (sharedMemberDays.length === 0) return;
+
+            const neededOnShared = sharedMemberDays.length >= memberDays.length
+                ? target
+                : Math.ceil(target * (sharedMemberDays.length / memberDays.length));
+            if (neededOnShared > maxNeeded) maxNeeded = neededOnShared;
+        });
+
+        return maxNeeded;
+    },
+
+    buildSeriesMemberSchedule: (
+        member: Appointment,
+        targetLessons: number,
+        sharedSelectedDates: string[],
+        sharedDaysOfWeek: number[],
+        params: AutoScheduleParams,
+        existingAppointments: Appointment[],
+        personalHolidays: PersonalHolidays,
+        academicYearStart: number,
+        excludedSeriesIds?: Set<string>
+    ): SeriesMemberScheduleResult => {
+        const target = Math.max(0, targetLessons);
+        if (target === 0) {
+            return {
+                memberId: member.id,
+                targetLessons: 0,
+                selectedDates: [],
+                sharedDates: [],
+                otherDayDates: [],
+                otherDayConflicts: [],
+                shortfall: 0,
+                overage: 0
+            };
+        }
+
+        const sharedSet = new Set(sharedDaysOfWeek);
+        const memberDays = Array.from(new Set(member.daysOfWeek || [])).sort((a, b) => a - b);
+        const memberDaySet = new Set(memberDays);
+        const sharedMemberDays = memberDays.filter(d => sharedSet.has(d));
+        const otherMemberDays = memberDays.filter(d => !sharedSet.has(d));
+
+        const client = member.clientId ? activeClientsMap.get(member.clientId) : undefined;
+        const skipFifthWeek = Boolean(client?.skipFifthWeek);
+
+        // 1. Collect matching dates strictly from the shared selected pool
+        const matchingShared = Array.from(new Set(sharedSelectedDates))
+            .filter(dateStr => memberDaySet.has(Logic.parseLocalDate(dateStr).getDay()))
+            .sort();
+
+        // Compute balanced target share on shared days when a class also meets on other days
+        const sharedTarget = otherMemberDays.length === 0
+            ? target
+            : sharedMemberDays.length === 0
+                ? 0
+                : Math.min(
+                    matchingShared.length,
+                    Math.ceil(target * (sharedMemberDays.length / memberDays.length))
+                );
+
+        // Prefer dates matching the member's own weeks-of-month cadence within the shared pool
+        const preferredShared: string[] = [];
+        const extraShared: string[] = [];
+        matchingShared.forEach(dateStr => {
+            const d = Logic.parseLocalDate(dateStr);
+            const dow = d.getDay();
+            const occ = Math.floor((d.getDate() - 1) / 7) + 1;
+            const effWeeks = Logic.getEffectiveWeeksOfMonth(member, dow);
+            const matchesBase = effWeeks.length >= 5 || effWeeks.includes(occ);
+            if (matchesBase && !(skipFifthWeek && occ === 5)) {
+                preferredShared.push(dateStr);
+            } else {
+                extraShared.push(dateStr);
+            }
+        });
+
+        let pickedShared: string[] = [];
+        if (sharedTarget > 0 && matchingShared.length > 0) {
+            const firstPick = Logic.pickDistributed(preferredShared, sharedTarget, params.distribution);
+            const firstSet = new Set(firstPick);
+            if (firstPick.length < sharedTarget && extraShared.length > 0) {
+                const need = sharedTarget - firstPick.length;
+                const secondPick = Logic.pickDistributed(extraShared, need, params.distribution);
+                secondPick.forEach(dt => firstSet.add(dt));
+            }
+            pickedShared = Array.from(firstSet).sort();
+        }
+
+        const pickedSharedSet = new Set(pickedShared);
+        let pickedOther: string[] = [];
+        let otherDayConflicts: AutoScheduleCandidate[] = [];
+
+        // 2. Auto-schedule non-shared days (e.g., Monday for a Mon+Thu class) to satisfy the rest of the quota
+        const remainingForOther = Math.max(0, target - pickedShared.length);
+        if (otherMemberDays.length > 0 && remainingForOther > 0) {
+            const otherParams: AutoScheduleParams = {
+                existingId: member.id,
+                title: member.title,
+                location: member.location,
+                clientId: member.clientId,
+                daysOfWeek: otherMemberDays,
+                frequency: member.frequency,
+                ...(member.dayFrequencies ? { dayFrequencies: { ...member.dayFrequencies } } : {}),
+                ...(member.dayTimes ? { dayTimes: Logic.sanitizeDayTimes(member.dayTimes) } : {}),
+                ...(member.weeksOfMonth && member.weeksOfMonth.length > 0 ? { weeksOfMonth: [...member.weeksOfMonth] } : {}),
+                startHour: member.startHour,
+                startMinute: member.startMinute,
+                durationMinutes: member.durationMinutes,
+                targetLessons: remainingForOther,
+                startDate: params.startDate,
+                endDate: params.endDate,
+                skipHolidays: params.skipHolidays,
+                skipObon: params.skipObon,
+                observeSummerVacation: Boolean(params.observeSummerVacation || client?.observeSummerVacation),
+                avoidConflicts: params.avoidConflicts,
+                allowExtraWeeks: params.allowExtraWeeks,
+                allowConflictFallback: params.allowConflictFallback,
+                distribution: params.distribution
+            };
+
+            const filteredExisting = excludedSeriesIds
+                ? existingAppointments.filter(a => !excludedSeriesIds.has(a.id))
+                : existingAppointments;
+
+            const otherResult = Logic.autoScheduleLessons(
+                otherParams,
+                filteredExisting,
+                personalHolidays,
+                academicYearStart
+            );
+
+            pickedOther = otherResult.defaultSelectedDates;
+            const pickedOtherSet = new Set(pickedOther);
+            otherDayConflicts = otherResult.allCandidates
+                .filter(c => pickedOtherSet.has(c.dateStr) && c.conflicts.length > 0)
+                .sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+        }
+
+        // 3. If other days ran short and there are unused shared dates left, top up from shared pool
+        if (pickedShared.length + pickedOther.length < target && matchingShared.length > pickedShared.length) {
+            const stillNeeded = target - (pickedShared.length + pickedOther.length);
+            const unusedShared = matchingShared.filter(d => !pickedSharedSet.has(d));
+            const extraFromShared = Logic.pickDistributed(unusedShared, stillNeeded, params.distribution);
+            extraFromShared.forEach(d => pickedSharedSet.add(d));
+            pickedShared = Array.from(pickedSharedSet).sort();
+        }
+
+        const combined = Array.from(new Set([...pickedShared, ...pickedOther])).sort();
+
+        return {
+            memberId: member.id,
+            targetLessons: target,
+            selectedDates: combined,
+            sharedDates: pickedShared,
+            otherDayDates: pickedOther,
+            otherDayConflicts,
+            shortfall: Math.max(0, target - combined.length),
+            overage: Math.max(0, combined.length - target)
         };
     },
 
